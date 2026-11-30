@@ -81,6 +81,30 @@ Discovery does not research external technology, choose architecture, or propose
 | D-5 | Unknown key, duplicate key, wrong type each stop the run | `validate` | three rejections |
 | D-6 | Two runs on one task give identical JSON and one fact row | upsert | equal, 1 row |
 
+## Examples
+
+**Good:** `item 1: provide a user-facing chat interface (span 18-35)`
+— Maps exactly what the user wrote, cites the character span, names no technology.
+
+**Bad:** `item 1: build a React and Next.js streaming chat app`
+— Invented technology choices the user never stated. Discovery does not name technology.
+
+**Bad:** `platform: web` (when the user said nothing about platform)
+— Answered a user-owned decision. Discovery lists the question; the user answers it.
+
+## SDK Fit
+
+Discovery is **tool-heavy, model-light**. Its work is `scan_repo`, `build_repo_index`, `sql_read`, `sha256` — deterministic tools with one `llm_step` for judgment.
+
+| Approach | Fit | Why |
+|---|---|---|
+| **Direct OpenAI-compatible API** (current project setup) | **Best** | One structured `llm_step` call. Everything else is Python stdlib + sqlite3. No framework overhead needed. |
+| Strands Agents SDK | Overkill | Discovery has one model call. Strands middleware adds complexity for no benefit here. |
+| LangChain / LangGraph | Overkill | No chain or graph needed — it's a linear scan → index → classify → output pipeline. |
+| Anthropic Claude SDK (direct) | Works | If migrating to Anthropic, the tool-use loop fits. But Discovery barely uses the model. |
+
+**Recommendation:** Keep Discovery on direct OpenAI-compatible calls with Pydantic validation. No framework wrapper needed.
+
 ## Forbidden
 
 - Name or recommend any technology

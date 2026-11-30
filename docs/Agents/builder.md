@@ -71,6 +71,28 @@ and report exactly what happened. Builder makes no decision.
 | B-4 | No test, fixture, or acceptance files were changed | diff | empty |
 | B-5 | Attempts do not exceed the configured limit | counter | ≤ limit |
 
+## Examples
+
+**Good:** `A-6 not_valid: the 429 case shows the error state but earlier messages are lost (receipt C-9).`
+— Reports exactly what happened, cites a Receipt, does not fix the problem.
+
+**Bad:** `Adjusted the assertion so the case passes.`
+— Edited a test. Builder never changes tests, fixtures, or acceptance items.
+
+**Bad:** `Added a retry wrapper for better reliability.`
+— Added scope beyond the authorized File Actions. Builder applies exactly what Build Authorization lists.
+
+## SDK Fit
+
+Builder is **zero model calls**. It applies authorized file mutations using `apply_file_action`, verifies hashes, and records results. Pure Python.
+
+| Approach | Fit | Why |
+|---|---|---|
+| **Direct Python (no model SDK)** | **Best** | Builder does not call a model. It is `pathlib` + `sha256` + `sqlite3`. No SDK needed at all. |
+| Any model SDK | Wrong | Builder has no `llm_step`. Adding a model SDK creates a channel for unauthorized generation. |
+
+**Recommendation:** Builder MUST NOT use any model SDK. It is a deterministic file-mutation executor. The architecture doc (Section 9.7) explicitly states Builder does not generate code. Using direct Python (pathlib, hashlib, sqlite3) enforces this structurally.
+
 ## Forbidden
 
 - Generate, revise, or edit file content

@@ -73,6 +73,29 @@ Auditor never sees the Planner's private conversation. Auditor never edits the p
 | A-6 | Objection without support or wrong state is rejected | `validate` | rejected |
 | A-7 | Seeded-defect package: every critical defect raises an objection | `seeded_defect_runner` | all found |
 
+## Examples
+
+**Good:** `O-3: §14 lists src/chat.ts under create; the path exists (receipt R-12). failure_analysis FA-3.`
+— Specific objection with one support type, one support_ref, citing a Receipt.
+
+**Bad:** `Overall the package looks solid.`
+— No review results cited. No objection support. Auditor reports review outcomes, not opinions.
+
+**Bad:** Fixing a requirement statement to resolve an objection — Auditor never edits the package. Findings go to the owner.
+
+## SDK Fit
+
+Auditor is **tool-heavy, model-light, read-only**. It reruns SQL reviews, checks paths, verifies hashes. One `llm_step` for objection wording.
+
+| Approach | Fit | Why |
+|---|---|---|
+| **Direct OpenAI-compatible API** (current project setup) | **Best** | SQL queries + `path_allowed` + `sha256` + one structured `llm_step` for objection text. No framework needed. |
+| Strands Agents SDK | No benefit | No tool fan-out. Read-only linear checks. |
+| LangChain / LangGraph | Overkill | No chain or graph — it's a checklist of SQL queries and path checks. |
+| Anthropic Claude SDK (direct) | Works | Simple tool-use mapping. But Auditor barely uses the model. |
+
+**Recommendation:** Keep on direct OpenAI-compatible calls. Auditor's independence is enforced by `extra='forbid'` on the input model and read-only DB connections — this is Pydantic + sqlite3, not a framework concern.
+
 ## Forbidden
 
 - Edit the package, requirements, tests, or acceptance items

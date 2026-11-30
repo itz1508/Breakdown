@@ -82,6 +82,30 @@ Researcher does not query the repository, choose architecture, or claim local im
 | R-5 | Contradictions are recorded, not resolved | `sql_read` | no resolution written |
 | R-6 | Every external reference states source, version, date, topic, limitation | `validate` | schema-valid |
 
+## Examples
+
+**Good:** `C-3: uncertainty. F-12 documents streaming; F-13 (installed version) is not yet verified.`
+— Gives a verdict with FACT refs. States what is known and what is not. Does not decide.
+
+**Bad:** `Use library X, it is the most popular choice.`
+— Chose a stack. Researcher gives verdicts, not recommendations.
+
+**Bad:** `The project uses Express.js for routing` (without calling a tool)
+— Claimed a local implementation fact from memory. Researcher does not query the repository.
+
+## SDK Fit
+
+Researcher is **tool-heavy, multi-turn, adaptive**. It calls `web_fetch`, `registry_lookup`, `installed_version` in a loop, following leads from results.
+
+| Approach | Fit | Why |
+|---|---|---|
+| **Direct OpenAI-compatible API** (current project setup) | **Best** | Adaptive loop is application-controlled. Each turn: pick a tool, call it, store FACT, check budget, repeat. The loop is Python, not a framework. |
+| Strands Agents SDK | Conditional | If PTC (Programmatic Tool Calling) is qualified, Strands can manage the fan-out. But PTC is disabled by default and has data-retention constraints. |
+| LangChain / LangGraph | Possible | The adaptive loop could map to a LangGraph state machine. But the loop logic is simple enough that the framework adds weight without benefit. |
+| Anthropic Claude SDK (direct) | Works | Tool-use loop maps directly. Good fit if switching providers. |
+
+**Recommendation:** Keep on direct OpenAI-compatible calls. The adaptive research loop is application-managed Python. PTC (Strands) only if qualified per Section 8.6 of the architecture.
+
 ## Forbidden
 
 - Query the repository (that is Discovery's job)

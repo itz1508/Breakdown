@@ -57,6 +57,29 @@ Coder does not search for files, choose architecture, or write to the repository
 | C-4 | No unassigned test, fixture, or acceptance paths were changed | diff | empty |
 | C-5 | Base hash matches the supplied source snapshot | `sha256` | equal |
 
+## Examples
+
+**Good:** Complete `src/chat.ts` with all interfaces from the Coder task, using only allowed imports, covering REQ-001 and REQ-003.
+
+**Bad:** `import { unusedHelper } from './utils'` — Added an import not in the allowed list.
+
+**Bad:** A 50-line patch instead of the complete file — Coder outputs complete files, not diffs.
+
+**Bad:** Running `grep` to find where the component is used — Coder does not search. All inputs are in the task.
+
+## SDK Fit
+
+Coder is **one model call, one tool call**. It receives a task, writes code, calls `store_code_file`. No loop, no tool fan-out.
+
+| Approach | Fit | Why |
+|---|---|---|
+| **Direct OpenAI-compatible API** (current project setup) | **Best** | Single structured generation call → `store_code_file`. Simplest possible agent. |
+| Strands Agents SDK | Overkill | One call. No middleware stages to intercept. |
+| LangChain / LangGraph | Overkill | No chain, no graph. One call. |
+| Anthropic Claude SDK (direct) | Works | `tool_use` for `store_code_file` maps directly. For large files, `eager_input_streaming` is an Anthropic-specific optimization. |
+
+**Recommendation:** Keep on direct OpenAI-compatible calls. If using Anthropic and files are large, consider `eager_input_streaming` on the `store_code_file` tool definition (provider config, not code change).
+
 ## Forbidden
 
 - Search the repository or web to find inputs already in the task

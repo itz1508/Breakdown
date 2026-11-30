@@ -77,6 +77,30 @@ Implementation Package (all sections) + one Coder task per target file.
 | P-7 | Reader test: fresh agent answers 10 questions from the package alone | `llm_step` | 10 of 10 |
 | P-8 | Acceptance statements are falsifiable by a command | `validate` | each names a command and expected result |
 
+## Examples
+
+**Good:** `REQ-001 assistant text renders incrementally; provenance accepted_decision streaming; test CT-1`
+— Requirement with provenance, linked to a test. Specific and falsifiable.
+
+**Bad:** `The UI should feel responsive and handle errors appropriately.`
+— Vague wording. No provenance. No test link. No command to falsify it.
+
+**Bad:** `REQ-006 add authentication flow` (when user accepted no auth)
+— Added scope beyond accepted decisions. Planner uses only what the user decided.
+
+## SDK Fit
+
+Planner is **model-heavy, tool-light**. Its work is writing requirements, decisions, File Actions, and acceptance — all `llm_step` calls validated by `gap_scan` SQL reviews.
+
+| Approach | Fit | Why |
+|---|---|---|
+| **Direct OpenAI-compatible API** (current project setup) | **Best** | Multiple structured `llm_step` calls with Pydantic output schemas. `gap_scan` is SQL. The scan-fix-recheck loop is Python. |
+| Strands Agents SDK | No benefit | No tool fan-out needed. The model writes, then SQL reviews. Linear. |
+| LangChain / LangGraph | Possible | Could model the gap-scan loop as a LangGraph cycle. But it's a simple while loop over SQL queries — framework overhead is not justified. |
+| Anthropic Claude SDK (direct) | Works | Structured output maps to tool_use. Good fit if switching providers. |
+
+**Recommendation:** Keep on direct OpenAI-compatible calls. The gap-scan loop is a Python while loop, not a framework graph.
+
 ## Forbidden
 
 - Execute commands or modify repository files
