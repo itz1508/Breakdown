@@ -24,6 +24,20 @@ Mount path is returned in the `mount_path` field on the session's memory-store r
 | Memories per store | 10,000 |
 | Stores per session | 8 |
 
+### List and Retrieve Stores
+
+```
+GET /v1/memory_stores           # list all stores in workspace
+GET /v1/memory_stores/{id}      # retrieve one store
+```
+
+```python
+for store in client.beta.memory_stores.list():
+    print(store.id, store.name)
+
+store = client.beta.memory_stores.retrieve(store_id)
+```
+
 ### Create a Store
 
 ```
@@ -83,13 +97,19 @@ A short description of each mount (display name, mount path, access mode, store 
 List memories in a store:
 ```python
 page = client.beta.memory_stores.memories.list(store.id, path_prefix="/")
-# path_prefix must end with /; depth=1 for immediate children only
+# path_prefix must end with /
+# depth: omit or 0 = full subtree; 1 = immediate children only; any other value returns 400
 ```
 
 Read a single memory:
 ```python
 mem = client.beta.memory_stores.memories.retrieve(mem_id, memory_store_id=store.id)
 print(mem.content)
+```
+
+Delete a memory:
+```python
+client.beta.memory_stores.memories.delete(mem.id, memory_store_id=store.id)
 ```
 
 Update (rename or change content):
@@ -106,6 +126,21 @@ client.beta.memory_stores.memories.update(
 Every write creates an immutable version. Writes under the mount path are persisted to the store and synced across sessions that share it. Writes to any other path under `/mnt/memory/` fail — the parent directory is mounted read-only.
 
 The agent's reads and writes appear in the event stream as ordinary `agent.tool_use` and `agent.tool_result` events.
+
+**Self-hosted sandbox:** On a self-hosted environment, the mount directory is a **local copy** that the worker syncs to the store periodically — it is not a live mount. Changes written by the agent only reach the store (and become visible to other sessions) after a sync. Plan for eventual consistency; do not read back a fresh write and expect to see it immediately in another session.
+
+### Archive a Store
+
+```
+POST /v1/memory_stores/{id}/archive
+```
+
+```python
+archived = client.beta.memory_stores.archive(store.id)
+# archived.archived_at → ISO 8601 timestamp
+```
+
+Archived stores become read-only and can no longer be attached to new sessions.
 
 ---
 
@@ -133,7 +168,7 @@ dream = client.beta.dreams.create(
 # dream.id → "drm_01..."
 ```
 
-Inputs: one or more memory stores plus 1–100 sessions.
+Inputs: at least one memory store (no stated maximum) plus 1–100 sessions; sessions are optional — omit if you only want to distill memory store content.
 
 ### Lifecycle
 

@@ -51,6 +51,7 @@ Body: `{"events": [...]}`
 | `agent.mcp_tool_result` | MCP tool returned a result |
 | `session.status_idle` | Session stopped; `stop_reason.type` says why |
 | `session.error` | Session encountered an unrecoverable error |
+| `session.status_terminated` | Session permanently ended (archived or fatal error) |
 | `span.outcome_evaluation_start` | Outcome evaluation began; includes `iteration` (0-indexed) |
 | `span.outcome_evaluation_ongoing` | Heartbeat during evaluation |
 | `span.outcome_evaluation_end` | Evaluation complete; includes `result`, `explanation`, `usage` |
@@ -63,8 +64,9 @@ Body: `{"events": [...]}`
 | `user.message` | Start or continue agent work |
 | `user.tool_confirmation` | Confirm or deny a paused tool call |
 | `user.custom_tool_result` | Return result for `agent.custom_tool_use` |
+| `user.tool_result` | Return result for a managed tool that requires client input |
 | `user.define_outcome` | Set outcome rubric and iteration limit |
-| `user.interrupt` | Stop current agent turn |
+| `user.interrupt` | Stop current agent turn; does **not** end open workflow runs |
 | `system.message` | System-level instruction injection |
 
 ### `session.status_idle` Stop Reasons
@@ -74,6 +76,8 @@ Body: `{"events": [...]}`
 | `end_turn` | Agent finished or was interrupted | Send `user.message` to continue |
 | `requires_action` | Custom tool call or confirmation needed | Answer each `stop_reason.event_ids` entry |
 | `budget_reached` | Session cost hit the configured budget | Update or remove budget; session auto-resumes |
+| `retries_exhausted` | Server retried after `requires_action` timed out without a client answer | Resume from reconnect or archive session |
+| `refusal` | Safety refusal on this turn | Revise the request; session remains usable |
 
 ### Answer Blocking Tool Calls
 
@@ -106,8 +110,8 @@ with client.beta.sessions.events.stream(session.id) as stream:
 ```python
 with client.beta.sessions.events.stream(session.id) as stream:
     # Stream open and buffering — list history BEFORE tailing live
-    history = client.beta.sessions.events.list(session.id)
-    seen_event_ids = {e.id for e in history}
+    # list() auto-paginates; for large histories iterate all pages
+    seen_event_ids = {e.id for e in client.beta.sessions.events.list(session.id)}
 
     for event in stream:
         if event.type in ("event_start", "event_delta"):
@@ -172,7 +176,7 @@ for event in stream:
 
 - Best-effort: server may shed deltas under load without warning
 - No replay on reconnect: deltas are not stored; reconnect gets only committed events
-- One thread only: delta previews work on single-thread sessions
+- Thread-scoped: the session-level stream does not emit another thread's delta previews; open the thread's own stream (`/v1/sessions/{id}/threads/{tid}/stream`) to watch a subagent live
 - Never persisted: deltas are fire-and-forget; committed `agent.message` is the record
 
 ---
@@ -180,6 +184,8 @@ for event in stream:
 ## Webhooks
 
 Major session state changes delivered as HTTP POST to your endpoint.
+
+**Note:** `workflow_run.*` events are NOT delivered as webhooks — monitor them on the event stream only (see [toolworkflow.md](toolworkflow.md)).
 
 ### Webhook Event Categories
 
