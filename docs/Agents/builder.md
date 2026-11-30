@@ -23,11 +23,11 @@ and report exactly what happened. Builder makes no decision.
 | `apply_file_action` | Application Function | Apply one authorized mutating File Action |
 | `path_allowed` | Application Function | Resolve and check path containment |
 | `sha256` | Application Function | Hash text or files |
-| `sql_read` | Application Function | Read-only queries |
-| `sql_write_fact` | Application Function | Write mutation result rows |
-| `validate` | Application Function | Pydantic validation |
-| `read_target_file_state` | Application Function | Read current file state before mutation |
-| `record_mutation_result` | Application Function | Record before/after hashes per action |
+| `sql_query` | Application Function | Read-only queries |
+| `persist_fact` | Application Function | Write mutation result rows |
+| `validate_schema` | Application Function | Pydantic validation |
+| `read_file_range` | Application Function | Read current file state before mutation |
+| `persist_mutation` | Application Function | Record before/after hashes per action |
 
 ## Steps
 
@@ -54,7 +54,7 @@ and report exactly what happened. Builder makes no decision.
 ### Step 4: Record before-and-after hashes
 
 - MUST call `sha256` before and after each action
-- MUST call `record_mutation_result` for every action: `completed`, `failed`, or `blocked`
+- MUST call `persist_mutation` for every action: `completed`, `failed`, or `blocked`
 - MUST stop immediately on drift, unexpected content, partial write, or hash conflict
 
 ## Output
@@ -65,7 +65,7 @@ and report exactly what happened. Builder makes no decision.
 
 | ID | Review | Tool | Expected |
 |---|---|---|---|
-| B-1 | Pre-flight: revision, hash, paths, and limits match the authorization | `sha256`, `validate` | equal |
+| B-1 | Pre-flight: revision, hash, paths, and limits match the authorization | `sha256`, `validate_schema` | equal |
 | B-2 | Changed files are a subset of `writable_paths` | `path_allowed` | subset |
 | B-3 | Before hash matches expected; after hash is recorded | `sha256` | both present |
 | B-4 | No test, fixture, or acceptance files were changed | diff | empty |

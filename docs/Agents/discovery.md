@@ -16,13 +16,13 @@ Discovery does not research external technology, choose architecture, or propose
 
 | Tool | Type | Purpose |
 |---|---|---|
-| `sql_read` | Model Tool | Read-only queries against `task.db` and `repo_index.db` |
-| `sql_write_fact` | Application Function | Write FACT rows with parameterized upsert |
+| `sql_query` | Model Tool | Read-only queries against `task.db` and `repo_index.db` |
+| `persist_fact` | Application Function | Write FACT rows with parameterized upsert |
 | `scan_repo` | Application Function | Git CLI through argv list, no shell |
 | `build_repo_index` | Application Function | Build `FilesystemIndex` bound to Source Checkpoint |
 | `parse_manifest` | Application Function | Read `pyproject.toml`, `package.json`, etc. |
 | `sha256` | Application Function | Hash text or files |
-| `validate` | Application Function | Pydantic validation |
+| `validate_schema` | Application Function | Pydantic validation |
 | `path_allowed` | Application Function | Resolve and check path containment |
 | `llm_step` | Application Function | One bounded judgment call with Pydantic output schema |
 
@@ -76,9 +76,9 @@ Discovery does not research external technology, choose architecture, or propose
 |---|---|---|---|
 | D-1 | Stored request hash matches independent hash | `sha256` | equal |
 | D-2 | Every walked path resolves inside `workspace_root` | `path_allowed` | no escape |
-| D-3 | Index bound to recorded Source Checkpoint and `ignore_rules_sha256` | `validate` | match |
-| D-4 | MISSING items have search coverage and Receipts | `sql_read` | no bare MISSING |
-| D-5 | Unknown key, duplicate key, wrong type each stop the run | `validate` | three rejections |
+| D-3 | Index bound to recorded Source Checkpoint and `ignore_rules_sha256` | `validate_schema` | match |
+| D-4 | MISSING items have search coverage and Receipts | `sql_query` | no bare MISSING |
+| D-5 | Unknown key, duplicate key, wrong type each stop the run | `validate_schema` | three rejections |
 | D-6 | Two runs on one task give identical JSON and one fact row | upsert | equal, 1 row |
 
 ## Examples
@@ -94,7 +94,7 @@ Discovery does not research external technology, choose architecture, or propose
 
 ## SDK Fit
 
-Discovery is **tool-heavy, model-light**. Its work is `scan_repo`, `build_repo_index`, `sql_read`, `sha256` — deterministic tools with one `llm_step` for judgment.
+Discovery is **tool-heavy, model-light**. Its work is `scan_repo`, `build_repo_index`, `sql_query`, `sha256` — deterministic tools with one `llm_step` for judgment.
 
 | Approach | Fit | Why |
 |---|---|---|

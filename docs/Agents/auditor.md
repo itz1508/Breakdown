@@ -16,13 +16,13 @@ Auditor never sees the Planner's private conversation. Auditor never edits the p
 
 | Tool | Type | Purpose |
 |---|---|---|
-| `sql_read` | Application Function | Read-only queries against `task.db` |
+| `sql_query` | Application Function | Read-only queries against `task.db` |
 | `scan_repo` | Application Function | Git CLI through argv list |
 | `path_allowed` | Application Function | Resolve and check path containment |
 | `command_available` | Application Function | Verify command exists in manifest or on PATH |
 | `sha256` | Application Function | Hash text or files |
-| `validate` | Application Function | Pydantic validation |
-| `seeded_defect_runner` | Application Function | Run pytest over seeded-defect packages |
+| `validate_schema` | Application Function | Pydantic validation |
+| `run_seeded_defects` | Application Function | Run pytest over seeded-defect packages |
 | `llm_step` | Application Function | One bounded judgment call for objection wording |
 
 ## Steps
@@ -66,12 +66,12 @@ Auditor never sees the Planner's private conversation. Auditor never edits the p
 | ID | Review | Tool | Expected |
 |---|---|---|---|
 | A-1 | Package hash matches the authorization record | `sha256` | equal |
-| A-2 | P-1 through P-5 on read-only connection | `sql_read` | empty |
+| A-2 | P-1 through P-5 on read-only connection | `sql_query` | empty |
 | A-3 | Path claims hold for every File Action | `path_allowed` | no mismatch |
 | A-4 | Every testing-plan command exists | `command_available` | all found |
-| A-5 | Every objection `support_ref` resolves to a stored row | `sql_read` | row found |
-| A-6 | Objection without support or wrong state is rejected | `validate` | rejected |
-| A-7 | Seeded-defect package: every critical defect raises an objection | `seeded_defect_runner` | all found |
+| A-5 | Every objection `support_ref` resolves to a stored row | `sql_query` | row found |
+| A-6 | Objection without support or wrong state is rejected | `validate_schema` | rejected |
+| A-7 | Seeded-defect package: every critical defect raises an objection | `run_seeded_defects` | all found |
 
 ## Examples
 

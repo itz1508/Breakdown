@@ -17,8 +17,8 @@ Coder does not search for files, choose architecture, or write to the repository
 |---|---|---|
 | `store_code_file` | Model Tool | Store one complete file in `artifact_store` (model supplies only `filename` and `lines_of_text`) |
 | `static_parse` | Application Function | Parse file in target language, report errors |
-| `code_contract_review` | Application Function | Verify interfaces and imports match the task |
-| `validate` | Application Function | Pydantic validation |
+| `verify_contract` | Application Function | Verify interfaces and imports match the task |
+| `validate_schema` | Application Function | Pydantic validation |
 | `llm_step` | Application Function | One bounded code-generation call with Pydantic output schema |
 
 ## Steps
@@ -51,9 +51,9 @@ Coder does not search for files, choose architecture, or write to the repository
 
 | ID | Review | Tool | Expected |
 |---|---|---|---|
-| C-1 | `filename` exactly matches the assigned relative path | `validate` | match |
+| C-1 | `filename` exactly matches the assigned relative path | `validate_schema` | match |
 | C-2 | File parses without errors in the target language | `static_parse` | no error |
-| C-3 | All required interfaces and imports are present | `code_contract_review` | covered |
+| C-3 | All required interfaces and imports are present | `verify_contract` | covered |
 | C-4 | No unassigned test, fixture, or acceptance paths were changed | diff | empty |
 | C-5 | Base hash matches the supplied source snapshot | `sha256` | equal |
 

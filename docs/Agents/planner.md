@@ -17,11 +17,11 @@ Builder must have no decision left after Planner finishes.
 
 | Tool | Type | Purpose |
 |---|---|---|
-| `sql_read` | Application Function | Read-only queries against `task.db` |
+| `sql_query` | Application Function | Read-only queries against `task.db` |
 | `gap_scan` | Application Function | SQL review queries that find missing provenance, orphans, unaccepted proposals |
 | `dependency_resolve` | Application Function | pip dry-run resolver report |
 | `render_package` | Application Function | Render package Markdown from rows |
-| `validate` | Application Function | Pydantic validation |
+| `validate_schema` | Application Function | Pydantic validation |
 | `llm_step` | Application Function | One bounded judgment call with Pydantic output schema |
 
 ## Steps
@@ -73,9 +73,9 @@ Implementation Package (all sections) + one Coder task per target file.
 | P-3 | Proposals are visible and block build admission | `gap_scan` | listed |
 | P-4 | No `create` action over a `sufficient` capability | `gap_scan` | empty |
 | P-5 | Every fixture oracle is a FACT from a non-Planner agent | `gap_scan` | empty |
-| P-6 | Scan, fix, recheck Receipts exist; recheck is empty | `sql_read` | empty recheck |
+| P-6 | Scan, fix, recheck Receipts exist; recheck is empty | `sql_query` | empty recheck |
 | P-7 | Reader test: fresh agent answers 10 questions from the package alone | `llm_step` | 10 of 10 |
-| P-8 | Acceptance statements are falsifiable by a command | `validate` | each names a command and expected result |
+| P-8 | Acceptance statements are falsifiable by a command | `validate_schema` | each names a command and expected result |
 
 ## Examples
 

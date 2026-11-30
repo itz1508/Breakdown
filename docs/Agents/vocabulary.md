@@ -14,7 +14,7 @@ No term may be invented unless the SDK has no equivalent and the concept does no
 | Name from what it IS, not what it represents | `RepositoryEvidenceMap`, `ExternalResearchMap` | `FilesystemIndex`, `SearchResults` |
 | No invented compound nouns | `InternalScaffoldingMap`, `ProjectStructureManifest` | rejected / `FileTree` |
 | Prefer SDK/market terms before coining new ones | `Model Step` (invented) | `llm_step` (tool name in use) |
-| snake_case for tools and operations | `scan_repo`, `sql_read`, `path_allowed` | unchanged |
+| snake_case for tools and operations | `scan_repo`, `sql_query`, `path_allowed`, `persist_fact`, `validate_schema` | unchanged |
 | PascalCase for artifact kinds | `FilesystemIndex`, `FileTree`, `CodeFile` | unchanged |
 
 ---
@@ -39,6 +39,17 @@ No term may be invented unless the SDK has no equivalent and the concept does no
 | `Manifest Generation` (operation name) | **Rejected** | `build_file_tree` / `build_manifest` | Name the tool call, not an abstract noun. |
 | `Manifest Generator` (component name) | **Keep** | `Manifest Generator` | Already in the spec. Now produces `FileTree` and `BuildManifest`. No rename needed. |
 | `store_generated_code_file` (tool name) | **Rejected** | `store_code_file` | Follows `CodeFile` rename. "Generated" is redundant. |
+| `sql_read` (tool name) | **Rejected** | `sql_query` | "Read" implies passive file access. A query is a parameterized question. Standard across SQLite, Django, Prisma. |
+| `sql_write_fact` (tool name) | **Rejected** | `persist_fact` | "Write" is vague. "Persist" is the standard verb for storing records. |
+| `validate` (tool name) | **Rejected** | `validate_schema` | Too generic. Say what you validate. |
+| `record_mutation_result` (tool name) | **Rejected** | `persist_mutation` | Verbose. Same verb pattern as `persist_fact`, `persist_result`. |
+| `read_target_file_state` (tool name) | **Rejected** | `read_file_range` | Redundant with existing `read_file_range`. One tool, one name. |
+| `code_contract_review` (tool name) | **Rejected** | `verify_contract` | "Review" is Middleware's job. Coder verifies the contract matches — that's `verify`. |
+| `seeded_defect_runner` (tool name) | **Rejected** | `run_seeded_defects` | Verbose. `run_` prefix + noun is the standard pattern. |
+| `run_registered_review` (tool name) | **Rejected** | `run_review` | "Registered" is redundant — all reviews are registered. |
+| `invoke_review_judgment` (tool name) | **Rejected** | `run_judgment` | "Invoke" is generic. `run_` prefix is consistent. |
+| `persist_review_result` (tool name) | **Rejected** | `persist_result` | Shorter. Context makes "review" obvious. |
+| `load_review_inputs` (tool name) | **Rejected** | *(removed)* | Redundant with `read_artifact` + `sql_query`. |
 | `Source Context` definition | **Fix definition** | Remove "evidence context" → "input context" | "Evidence" is banned. The definition says "evidence context supplied to a Run". Fix to "input context supplied to a Run". |
 | `Task Artifact Store` | **Simplify** | `artifact_store` | "Task" qualifier is redundant — artifacts are always task-scoped. |
 | `source_version_date` (ref type) | **Keep** | `source_version_date` | Specific and unambiguous. |

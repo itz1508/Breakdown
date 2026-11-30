@@ -18,16 +18,15 @@ Middleware does not author artifact content, approve packages, or release on a m
 
 | Tool | Type | Purpose |
 |---|---|---|
-| `sql_read` | Application Function | Read-only queries against `task.db` — facts, receipts, reviews, findings, handoffs |
+| `sql_query` | Application Function | Read-only queries against `task.db` — facts, receipts, reviews, findings, handoffs |
 | `read_artifact` | Application Function | Read an immutable artifact from `artifact_store` by ref and verify content hash |
 | `read_file_range` | Application Function | Read a bounded range from a source file (for path/symbol verification) |
 | `resolve_review_policy` | Application Function | Load the registered policy by ID and version |
 | `create_handoff_record` | Application Function | Create immutable Handoff record (producer, consumer, artifact, hash, policy) |
-| `load_review_inputs` | Application Function | Load artifact, supplemental refs, and FACT rows needed by the policy |
 | `verify_handoff_refs` | Application Function | Verify all references belong to the same Task, source context, and revision |
-| `run_registered_review` | Application Function | Execute a deterministic review (SQL query, hash check, schema validation) |
-| `invoke_review_judgment` | Application Function | Run one `llm_step` for model judgment — read-only, cannot set release state |
-| `persist_review_result` | Application Function | Store the authoritative Review Result after validating a Review Judgment |
+| `run_review` | Application Function | Execute a deterministic review (SQL query, hash check, schema validation) |
+| `run_judgment` | Application Function | Run one `llm_step` for model judgment — read-only, cannot set release state |
+| `persist_result` | Application Function | Store the authoritative Review Result after validating a Review Judgment |
 | `decide_handoff` | Application Function | Select one Handoff Decision using precedence: block → correction → fact request → clarification → release |
 | `route_remediation` | Application Function | Route findings to the correction owner allowed by the policy |
 | `create_fact_request` | Application Function | Create a bounded FACT Request (max 2 rounds per handoff, question, and source domain) |
@@ -42,28 +41,28 @@ Middleware does not author artifact content, approve packages, or release on a m
 | `run_gap_analysis` | Application Function | Cross-artifact gap scan — missing reviews, unresolved findings, orphan refs |
 | `run_adversarial_review` | Application Function | Seeded-defect evaluation — inject known defects, verify they are caught |
 | `sha256` | Application Function | Hash text or artifacts |
-| `validate` | Application Function | Pydantic validation |
+| `validate_schema` | Application Function | Pydantic validation |
 
 ## Steps
 
 ### Step 1: Load the policy and inputs
 
 - MUST call `resolve_review_policy` to load the exact policy version and hash
-- MUST call `load_review_inputs` to get the artifact, supplemental refs, and FACT rows
+- MUST call `read_artifact` and `sql_query` to load the artifact, supplemental refs, and FACT rows
 - MUST call `verify_handoff_refs` to confirm same Task, source context, and revision
 - MUST stop with `blocked` if the policy is unregistered, the artifact is missing, or refs don't match
 
 ### Step 2: Run deterministic reviews first
 
-- MUST call `run_registered_review` for every deterministic check in the policy (schemas, hashes, refs, paths, SQL rules, coverage, dependencies, traceability)
+- MUST call `run_review` for every deterministic check in the policy (schemas, hashes, refs, paths, SQL rules, coverage, dependencies, traceability)
 - MUST run deterministic reviews before any model judgment
 - MUST record each result with a Receipt
 
 ### Step 3: Run model judgment only when needed
 
-- MUST call `invoke_review_judgment` only for interpretation that deterministic rules cannot decide
+- MUST call `run_judgment` only for interpretation that deterministic rules cannot decide
 - MUST validate the returned `ReviewJudgment` — reject unknown rule IDs, unbound FACT refs, invalid result combinations
-- MUST call `persist_review_result` to create the authoritative Review Result
+- MUST call `persist_result` to create the authoritative Review Result
 - Model judgment is read-only — it cannot set release state
 
 ### Step 4: Run adversarial evaluation
@@ -117,12 +116,12 @@ One of:
 | M-1 | Policy is registered and version/hash match | `resolve_review_policy` | found |
 | M-2 | All artifact refs belong to same Task and revision | `verify_handoff_refs` | match |
 | M-3 | Every deterministic check runs before model judgment | ordering | deterministic first |
-| M-4 | Model judgment `valid` has no findings or missing FACT questions | `validate` | no findings |
-| M-5 | Model judgment `not_valid` has at least one finding | `validate` | ≥1 finding |
-| M-6 | Model judgment `uncertainty` has a missing FACT question or unresolved ref | `validate` | ≥1 question |
+| M-4 | Model judgment `valid` has no findings or missing FACT questions | `validate_schema` | no findings |
+| M-5 | Model judgment `not_valid` has at least one finding | `validate_schema` | ≥1 finding |
+| M-6 | Model judgment `uncertainty` has a missing FACT question or unresolved ref | `validate_schema` | ≥1 question |
 | M-7 | Decision precedence: block > correction > fact request > objection > release | `decide_handoff` | correct order |
 | M-8 | Corrections create new revisions — same policy reruns | handoff record | new revision |
-| M-9 | FACT Requests bounded at 2 rounds per handoff/question/domain | `sql_read` | ≤2 |
+| M-9 | FACT Requests bounded at 2 rounds per handoff/question/domain | `sql_query` | ≤2 |
 | M-10 | Seeded defects caught; clean artifact passes | `run_adversarial_review` | all found, none on clean |
 | M-11 | No gap in review coverage | `run_gap_analysis` | empty |
 | M-12 | Patch is from allowlist, deterministic, not model-written | `validate_patch` | allowlisted |
@@ -147,7 +146,7 @@ Middleware is **zero model calls by default** (`background_host` flow). Model ju
 | Approach | Fit | Why |
 |---|---|---|
 | **Direct Python (no model SDK for most policies)** | **Best** | Most reviews are SQL queries, hash checks, schema validation. Pure Python + sqlite3 + Pydantic. |
-| Direct OpenAI-compatible API | Conditional | Only for policies that need `invoke_review_judgment`. One `llm_step` per judgment. |
+| Direct OpenAI-compatible API | Conditional | Only for policies that need `run_judgment`. One `llm_step` per judgment. |
 | Strands Agents SDK | Conditional | Strands middleware intercepts at `InvokeModelStage` and `ExecuteToolStage` — useful if integrating with Strands-based agents. But Breakdown Middleware is separate from Strands middleware. |
 | LangChain / LangGraph | No benefit | The review-route-correct loop is a simple state machine in Python. Framework adds weight. |
 

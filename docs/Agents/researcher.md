@@ -23,9 +23,9 @@ Researcher does not query the repository, choose architecture, or claim local im
 | `code_symbols` | Application Function | AST symbol extraction |
 | `git_grep` | Application Function | Search repository via git CLI |
 | `dependency_resolve` | Application Function | pip dry-run resolver report |
-| `sql_write_fact` | Application Function | Write FACT rows with source reference |
-| `sql_read` | Application Function | Read-only queries |
-| `validate` | Application Function | Pydantic validation |
+| `persist_fact` | Application Function | Write FACT rows with source reference |
+| `sql_query` | Application Function | Read-only queries |
+| `validate_schema` | Application Function | Pydantic validation |
 | `llm_step` | Application Function | One bounded judgment call with Pydantic output schema |
 
 ## Steps
@@ -75,12 +75,12 @@ Researcher does not query the repository, choose architecture, or claim local im
 
 | ID | Review | Tool | Expected |
 |---|---|---|---|
-| R-1 | Every capability has a verdict and at least one FACT ref | `sql_read` | no bare capability |
+| R-1 | Every capability has a verdict and at least one FACT ref | `sql_query` | no bare capability |
 | R-2 | Every FACT row has one of the four reference types | foreign key on `facts.ref_type` | no violation |
 | R-3 | Every version fact was written by `installed_version` or `registry_lookup` | `facts.agent` | no other writer |
-| R-4 | No `fact_request` has more than two rounds | `sql_read` | none above two |
-| R-5 | Contradictions are recorded, not resolved | `sql_read` | no resolution written |
-| R-6 | Every external reference states source, version, date, topic, limitation | `validate` | schema-valid |
+| R-4 | No `fact_request` has more than two rounds | `sql_query` | none above two |
+| R-5 | Contradictions are recorded, not resolved | `sql_query` | no resolution written |
+| R-6 | Every external reference states source, version, date, topic, limitation | `validate_schema` | schema-valid |
 
 ## Examples
 
