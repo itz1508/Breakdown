@@ -37,7 +37,7 @@ No term may be invented unless the SDK has no equivalent and the concept does no
 | `Repository Query Result` | **Rejected** | `QueryResult` | Standard. No need for "Repository" qualifier. |
 | `External Research` (operation name) | **Rejected** | `web_search` / `search` | Researcher calls `web_fetch`, `registry_lookup`, `websearch`. The operation IS searching. |
 | `Manifest Generation` (operation name) | **Rejected** | `build_file_tree` / `build_manifest` | Name the tool call, not an abstract noun. |
-| `Manifest Generator` (component name) | **Rejected** | `TreeBuilder` | It produces `FileTree` and `BuildManifest`. "Manifest Generator" is stale after the rename. |
+| `Manifest Generator` (component name) | **Keep** | `Manifest Generator` | Already in the spec. Now produces `FileTree` and `BuildManifest`. No rename needed. |
 | `Source Context` definition | **Fix definition** | Remove "evidence context" → "input context" | "Evidence" is banned. The definition says "evidence context supplied to a Run". Fix to "input context supplied to a Run". |
 | `Task Artifact Store` | **Simplify** | `artifact_store` | "Task" qualifier is redundant — artifacts are always task-scoped. |
 | `source_version_date` (ref type) | **Keep** | `source_version_date` | Specific and unambiguous. |
@@ -67,7 +67,6 @@ These terms match SDK/market practice or are unambiguous. Do not rename them.
 | `BuildManifest` | Identical to Webpack/Vite/esbuild usage |
 | `FileTree` | VS Code, GitHub, every file explorer calls it this — replaces `ProjectStructureManifest` |
 | `SearchResults` | Standard — replaces `ExternalResearchMap` |
-| `TreeBuilder` | Produces `FileTree` and `BuildManifest` — replaces `Manifest Generator` |
 | `Implementation Package`, `Package Revision` | Standard package management vocabulary |
 | `Package State` | Standard state machine vocabulary |
 | `Mutation Admission` | Precise: Application admits or rejects, separate from approval |
@@ -97,8 +96,8 @@ These terms match SDK/market practice or are unambiguous. Do not rename them.
 |---|---|---|
 | `FilesystemIndex` | Discovery | `RepositoryEvidenceMap` |
 | `SearchResults` | Researcher | `ExternalResearchMap` |
-| `FileTree` | TreeBuilder | `ProjectStructureManifest` |
-| `BuildManifest` | TreeBuilder | *(unchanged)* |
+| `FileTree` | Manifest Generator | `ProjectStructureManifest` |
+| `BuildManifest` | Manifest Generator | *(unchanged)* |
 | `CodeFile` | Coder | `GeneratedCodeFile` |
 | `MutationResult` | Builder | *(unchanged)* |
 | `AuditFindings` | Auditor | *(unchanged)* |
