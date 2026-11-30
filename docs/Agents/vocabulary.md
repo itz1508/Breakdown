@@ -224,6 +224,68 @@ The SDK is fully async. All agent interactions use `async for` streaming.
 | `cwd` | Working directory for file ops | `workspace_root` or sandbox |
 | `max_buffer_size` | Default 1MB; increase for large outputs | 10MB for Coder |
 | `resume` | Session ID to continue | For multi-session workflows |
+| `mcp_servers` | Dict of MCP server configs `{"name": {"command": ..., "args": [...]}}` | Discovery `scan_repo` subprocess server |
+| `hooks` | PreToolUse / PostToolUse hook config | See Audit Hooks below |
+
+### Managed Agent Definition (Anthropic API)
+
+Agents created via `POST /v1/agents` or `ant apply <file>.md`. Required beta header: `managed-agents-2026-04-01`.
+
+**YAML frontmatter schema** (`.md` agent definition files):
+
+```yaml
+---
+name: Coding Assistant          # required
+model: claude-opus-5-5          # required — string or model object
+# model as object:
+# model:
+#   id: claude-opus-5-5
+#   speed: standard | fast
+#   effort: low | medium | high | xhigh | max
+#   inference_geo: us | global
+tools:
+  - type: agent_toolset_20260401     # prebuilt toolset: bash, file ops, web, MCP
+    default_config:
+      permission_policy:
+        type: always_allow           # always_allow | always_ask | auto
+mcp_servers:
+  - type: url
+    name: github
+    url: https://mcp.example.com/github
+skills: []
+multiagent:
+  type: multiagent_20261001
+  workflows: null                    # null = dynamic workflows enabled
+  subagents:
+    predefined_agents: []
+description: Optional human-readable purpose string
+metadata: {}                         # arbitrary key-value pairs for tracking
+---
+
+System prompt here (body of file)
+```
+
+API response adds: `id`, `type`, `version` (starts at 1), `created_at`, `updated_at`, `archived_at`.
+
+`ant apply` writes the agent ID to `claude-lock.json` — commit this so re-applies update instead of creating a second agent.
+
+**Update semantics:**
+
+| Field | Behavior on update |
+|---|---|
+| `model`, `system`, `name`, `description` | Replaced with new value. `model` replaces object wholesale (no partial merge). |
+| `tools`, `mcp_servers`, `skills` | Arrays replaced wholesale — omitting a field does NOT preserve it. |
+| `metadata` | Merged at key level: include key to set/update, set key to `null` to delete. |
+| `version` (optional) | Supply to enforce optimistic concurrency — 409 if agent not at that version. Omit for unconditional update. |
+| No-op detection | Update that changes nothing does not increment version. |
+
+**Agent lifecycle:**
+
+| Operation | Behavior |
+|---|---|
+| Update | Increments version when config changes. |
+| List versions | Full history via `GET /v1/agents/{id}/versions`. |
+| Archive | `POST /v1/agents/{id}/archive` — permanent read-only. Existing sessions continue; new sessions blocked. |
 
 ### Memory Store Architecture (Managed Agents)
 
@@ -293,9 +355,55 @@ Middleware acts as supervisor. These are Application-level orchestration operati
 | `"plan"` | Creates plan without executing any tools | Planner generates Implementation Package for review before Coder executes |
 | *(default)* | Tools execute with approval rules from `allowed_tools` | All other agents |
 
+### Managed Agent Permission Policies
+
+Controls when server-executed tools run. Applies to `agent_toolset_20260401` and `mcp_toolset`. Does **not** apply to custom tools.
+
+| Policy | Default for | Behavior |
+|---|---|---|
+| `always_allow` | `agent_toolset_20260401` | Tool executes automatically, no confirmation. |
+| `always_ask` | `mcp_toolset` | Session pauses; waits for `user.tool_confirmation` before executing. |
+| `auto` | (opt-in only) | Server evaluates each call: runs if safe, blocks if high-risk, pauses if indeterminate. |
+
+**Configuration (YAML frontmatter or API):**
+```yaml
+tools:
+  - type: agent_toolset_20260401
+    default_config:
+      permission_policy:
+        type: auto           # toolset-level default
+    configs:
+      - name: bash
+        permission_policy:
+          type: always_ask   # per-tool override
+```
+
+**`auto` policy outcomes:**
+
+| `evaluated_permission` | `reason_code` | Meaning |
+|---|---|---|
+| `allow` | — | Server judged call safe; tool ran automatically. |
+| `ask` | `indeterminate` | Server reached no determination; session paused for client approval. |
+| `deny` | `high_risk` | Server judged call high-risk; tool blocked. Client cannot override. |
+
+**Tool use event fields** (`agent.tool_use` / `agent.mcp_tool_use`):
+- `evaluated_permission`: `"allow"` | `"ask"` | `"deny"`
+- `evaluation.type`: `"always_allow"` | `"always_ask"` | `"auto"`
+- When `auto`: also `evaluation.evaluated_permission.type` + optional `evaluation.evaluated_permission.reason_code`
+
+**Confirmation flow** (when `evaluated_permission = "ask"`):
+1. Session emits `agent.tool_use` event with `evaluated_permission: "ask"`
+2. Session pauses → `session.status_idle` with `stop_reason.type = "requires_action"` and `stop_reason.event_ids`
+3. Client sends `user.tool_confirmation`: `{type, tool_use_id, result: "allow"|"deny", deny_message?}`
+4. Session resumes; allowed tools run, denied tools receive error result with `deny_message`
+
+**Custom tool flow** (no permission policy): `agent.custom_tool_use` → client executes → `user.custom_tool_result`.
+
 ### Audit Hooks
 
-PostToolUse hooks fire after tool execution. Configure in `.claude/settings.local.json`.
+Hooks fire before or after tool execution. Configure in `ClaudeAgentOptions.hooks` or `.claude/settings.local.json`.
+
+**PostToolUse** — fires after tool execution (audit trail):
 
 | Hook matcher | Fires after | Breakdown use |
 |---|---|---|
@@ -304,7 +412,20 @@ PostToolUse hooks fire after tool execution. Configure in `.claude/settings.loca
 | `persist_result` | Review Result stored | Append to review audit trail |
 | `store_code_file` | CodeFile stored | Append to artifact audit trail |
 
-Pattern: `{"hooks": {"PostToolUse": [{"matcher": "persist_*", "hooks": [{"type": "command", "command": "audit_logger.py"}]}]}}`
+**PreToolUse** — fires before tool execution (validation gate):
+
+| Hook matcher | Fires before | Breakdown use |
+|---|---|---|
+| `apply_file_action` | Builder writes a file | `validate_patch.sh` — verify content matches authorized File Action |
+| `mcp__*__edit_*` | Any MCP edit tool | Reject if path outside sandbox, enforce constraints before write |
+
+Pattern (in `ClaudeAgentOptions.hooks` or settings):
+```python
+"hooks": {
+    "PostToolUse": [{"matcher": "persist_*", "hooks": [{"type": "command", "command": "audit_logger.py"}]}],
+    "PreToolUse":  [{"matcher": "apply_file_action", "hooks": [{"type": "command", "command": "validate_patch.sh"}]}],
+}
+```
 
 ### Output Type Enforcement
 
@@ -499,6 +620,56 @@ Return schema per result item: `{file_id, filename, score, attributes, content: 
 Chunking on ingest: `max_chunk_size_tokens` (100–4096), `chunk_overlap_tokens` (≤ max/2).
 
 **Breakdown use:** Researcher's `registry_lookup` and `web_fetch` are live tools; vector store search is an alternative for pre-indexed corpora (spec docs, internal wikis). Not a replacement for live search.
+
+### Tool Description Standards
+
+Four rules for high-quality tool descriptions. Vague descriptions cause wrong tool selection — this is the highest-leverage part of tool authoring.
+
+| Rule | Detail |
+|---|---|
+| **3-4 sentences per tool** | Cover: what it does, when to use it (and when not to), what inputs determine its behavior, and what the output means. One sentence is not enough for a non-obvious tool. |
+| **Include examples inline** | Put concrete example queries, paths, or values directly in the description string. Models use them as reference for argument construction. |
+| **Consolidate related ops** | Group read/write/list variants under one tool with an `action` parameter rather than three separate tools. Reduces decision overhead for the model. |
+| **High-signal output only** | Return only what the model needs to decide the next step. Suppress raw data, return summaries with counts and key fields. |
+
+**Example — query tool with inline examples:**
+```python
+"description": (
+    "Query Prometheus metrics using PromQL. "
+    "Use this to investigate error rates, latency percentiles, and resource usage during an incident. "
+    "Common queries: rate(http_requests_total{status='500'}[1m]) for error rate, "
+    "db_connections_active for pool size, "
+    "http_request_duration_milliseconds{quantile='0.99'} for P99 latency."
+)
+```
+
+**Example — write tool with explicit constraint in description:**
+```python
+"description": (
+    "Edit a configuration file to fix misconfigurations. "
+    "ONLY use this for remediation after confirming the root cause. "
+    "Restricted to files in the config/ directory. "
+    "Provide exact old_value text to find and new_value text to replace it with."
+)
+```
+
+**Aggregation pattern** (reduce round-trips):
+Return multiple related metrics in one call. Use as the starting point for any investigation:
+```python
+"description": (
+    "Get a comprehensive health summary for all services. "
+    "Returns error rates, latency percentiles, and DB connection status in one call. "
+    "Use this as the first tool in any incident investigation before drilling into specifics."
+)
+```
+
+**Two-phase investigation pattern** (authorization boundary):
+When a tool can both read and write, structure the workflow explicitly in the system prompt:
+```
+Phase 1 (read-only): Identify the root cause. Report your findings but do NOT apply any fixes yet.
+Phase 2 (remediation): [issued as a separate query after human review] Based on your investigation, apply the fix.
+```
+This enforces human-in-the-loop authorization at the prompt boundary rather than relying on tool-level guards alone.
 
 ---
 
