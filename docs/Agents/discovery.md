@@ -34,7 +34,7 @@ Discovery does not research external technology, choose architecture, or propose
   - `query` (`str`): Parameterized SQL SELECT statement. REQUIRED
   - `params` (`list[Any]`): Bind values for `?` placeholders. OPTIONAL — defaults to `[]`
   - `db` (`str`): Database target — `"task"` or `"repo_index"`. OPTIONAL — defaults to `"task"`
-- **Returns:** `list[dict[str, Any]]` — rows as column-keyed dicts
+- **Returns:** `QueryResult` — `{"columns": list[str], "rows": list[list[Any]], "row_count": int}`
 - **Constraints:**
   - Read-only connection (`PRAGMA query_only = ON`)
   - Maximum 1000 rows per result set
@@ -56,7 +56,7 @@ Discovery does not research external technology, choose architecture, or propose
   - `value` (`str`): Fact content. REQUIRED
   - `source_ref` (`dict`): Source Reference with `ref_type` and locator. REQUIRED
   - `source_checkpoint` (`str`): Source Checkpoint hash this fact belongs to. REQUIRED
-- **Returns:** `FactRow` — the upserted row with `fact_id`, `created_at`, `version`
+- **Returns:** `FactRecord` — `{"fact_id": str, "task_id": str, "fact_type": str, "key": str, "created_at": str, "version": int}`
 - **Constraints:**
   - Parameterized upsert — same `(task_id, namespace, key)` overwrites with version increment
   - `extra="forbid"` on input schema — unknown fields rejected
@@ -140,9 +140,9 @@ Discovery does not research external technology, choose architecture, or propose
 - **Type:** Application Function
 - **Parameters:**
   - `data` (`dict | list`): The data to validate. REQUIRED
-  - `schema` (`str`): Pydantic model name from the registry (e.g. `"FilesystemIndex"`, `"FactRow"`, `"CapabilityClassification"`). REQUIRED
+  - `schema` (`str`): Pydantic model name from the registry (e.g. `"FilesystemIndex"`, `"FactRecord"`, `"CapabilityClassification"`). REQUIRED
   - `strict` (`bool`): Enable strict type coercion. OPTIONAL — defaults to `True`
-- **Returns:** `ValidationResult` — `{"valid": bool, "errors": list[ValidationError] | None, "model": str}`
+- **Returns:** `ValidationResult` — `{"valid": bool, "errors": list[{"loc": list[str], "msg": str, "type": str}] | None}`
 - **Constraints:**
   - All models use `extra="forbid"` — unknown fields are rejected
   - Strict mode enforces exact types (no str→int coercion)
@@ -156,8 +156,9 @@ Discovery does not research external technology, choose architecture, or propose
 - **Type:** Application Function
 - **Parameters:**
   - `path` (`str | Path`): The path to check. REQUIRED
-  - `base` (`Path`): The sandbox root to check containment against. OPTIONAL — defaults to `workspace_root`
-- **Returns:** `PathCheckResult` — `{"allowed": bool, "resolved": str, "reason": str | None}`
+  - `repo_root` (`Path`): The sandbox root to check containment against. OPTIONAL — defaults to `workspace_root`
+  - `must_exist` (`bool`): If `True`, the resolved path must exist on disk. OPTIONAL — defaults to `False`
+- **Returns:** `PathResult` — `{"resolved": str, "exists": bool, "is_file": bool, "is_dir": bool}`
 - **Constraints:**
   - Resolves symlinks before checking containment
   - Rejects `..` traversal, absolute paths outside base, and symlink escapes
@@ -175,10 +176,10 @@ Discovery does not research external technology, choose architecture, or propose
   - `context` (`list[dict]`): Supporting context items (facts, artifacts, prior results). OPTIONAL — defaults to `[]`
   - `max_tokens` (`int`): Maximum response tokens. OPTIONAL — defaults to `2048`
   - `temperature` (`float`): Sampling temperature. OPTIONAL — defaults to `0.0`
-- **Returns:** Instance of the Pydantic model named in `output_schema`
+- **Returns:** `LLMStepResult` — `{"output": dict[str, Any], "usage": {"input_tokens": int, "output_tokens": int}, "receipt_id": str}`
 - **Constraints:**
   - One bounded model call — no loop, no retry, no conversation
-  - Output must pass `validate_schema` with the specified `output_schema`
+  - `output` must pass `validate_schema` with the specified `output_schema`
   - Model cannot call tools or access files — receives only the supplied context
   - Timeout: 60 seconds
 - **Errors:**

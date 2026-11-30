@@ -101,7 +101,7 @@ and report exactly what happened. Builder makes no decision.
 - **Parameters:**
   - `query` (`str`): SQL SELECT statement. Parameterized queries only. REQUIRED
   - `params` (`list[Any]`): Bind parameters for `?` placeholders. OPTIONAL — defaults to `[]`
-- **Returns:** `list[dict[str, Any]]` — rows as column-name-keyed dicts
+- **Returns:** `QueryResult` — `{"columns": list[str], "rows": list[list[Any]], "row_count": int}`
 - **Constraints:**
   - Read-only connection (`?mode=ro` URI parameter)
   - Maximum 1000 rows per query
@@ -118,37 +118,40 @@ and report exactly what happened. Builder makes no decision.
 ### `persist_fact`
 - **Type:** Application Function
 - **Parameters:**
-  - `task_id` (`str`): Task identity for scoping. REQUIRED
-  - `fact_type` (`str`): One of `"FACT"`, `"INFERENCE"`, `"ASSUMPTION"`, `"UNKNOWN"`, `"CONFLICT"`, `"PROPOSAL"`. REQUIRED
-  - `key` (`str`): Fact key — unique within `task_id` + `fact_type`. REQUIRED
-  - `value` (`str`): Fact value. REQUIRED
-  - `source_ref` (`str`): Reference to the source of this fact (e.g., mutation receipt). REQUIRED
-- **Returns:** `FactRecord` — `{"fact_id": str, "task_id": str, "fact_type": str, "key": str, "created_at": str}`
+  - `task_id` (`str`): Task identity. REQUIRED
+  - `fact_type` (`Literal["FACT", "INFERENCE", "ASSUMPTION", "UNKNOWN", "CONFLICT", "PROPOSAL"]`): Fact classification. REQUIRED
+  - `namespace` (`str`): Dot-separated scope (e.g. `"mutation.result"`, `"mutation.hash"`). REQUIRED
+  - `key` (`str`): Fact identifier within namespace. REQUIRED
+  - `value` (`str`): Fact content (e.g., "file X written with hash Y"). REQUIRED
+  - `source_ref` (`dict`): Source Reference with `ref_type` and locator (e.g., mutation receipt). REQUIRED
+  - `source_checkpoint` (`str`): Source Checkpoint hash this fact belongs to. REQUIRED
+- **Returns:** `FactRecord` — `{"fact_id": str, "task_id": str, "fact_type": str, "key": str, "created_at": str, "version": int}`
 - **Constraints:**
-  - Writes to `task.db` — the write connection (not read-only)
-  - Builder uses this specifically for mutation result facts (e.g., "file X written with hash Y")
-  - Fact is immutable once written — no updates, only new facts
-  - `source_ref` must reference a valid mutation receipt or authorization record
+  - Parameterized upsert — same `(task_id, namespace, key)` overwrites with version increment
+  - `extra="forbid"` on input schema — unknown fields rejected
+  - `source_ref` must resolve to a stored Receipt or artifact
+  - Builder uses this specifically for mutation result facts
 - **Errors:**
-  - `DuplicateFactError`: `task_id` + `fact_type` + `key` combination already exists
-  - `InvalidFactTypeError`: `fact_type` not in the allowed set
-  - `SourceRefNotFoundError`: `source_ref` does not resolve to a stored record
+  - `ValidationError` — Pydantic schema validation failed (extra fields, wrong types)
+  - `ForeignKeyViolation` — `source_ref` points to nonexistent row
+  - `IntegrityError` — constraint violation
 - **Used in:** Step 4 (record mutation results as facts)
 
 ### `validate_schema`
 - **Type:** Application Function
 - **Parameters:**
   - `data` (`dict[str, Any]`): Data to validate. REQUIRED
-  - `schema_name` (`str`): Registered Pydantic model name (e.g., `"MutationResult"`, `"FileActionResult"`, `"BuildAuthorization"`). REQUIRED
-- **Returns:** `ValidationResult` — `{"valid": bool, "errors": list[str]}`
+  - `schema` (`str`): Registered Pydantic model name (e.g., `"MutationResult"`, `"FileActionResult"`, `"BuildAuthorization"`). REQUIRED
+  - `strict` (`bool`): Enable strict type coercion. OPTIONAL — defaults to `True`
+- **Returns:** `ValidationResult` — `{"valid": bool, "errors": list[{"loc": list[str], "msg": str, "type": str}] | None}`
 - **Constraints:**
   - All schemas use `model_config = ConfigDict(extra="forbid", strict=True)`
   - `extra="forbid"` rejects any field not in the schema definition
   - `strict=True` disables type coercion
   - Schema registry is immutable at runtime
 - **Errors:**
-  - `SchemaNotFoundError`: `schema_name` not in registry
-  - `ValidationError`: data does not conform (details in `errors` list)
+  - `SchemaNotFound`: `schema` not in registry
+  - `ValidationError` — returned as data (`valid: false`), not raised
 - **Used in:** Step 1 (validate authorization), Review B-1
 
 ### `read_file_range`

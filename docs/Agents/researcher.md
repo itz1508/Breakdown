@@ -165,22 +165,23 @@ Researcher does not query the repository, choose architecture, or claim local im
 - **Type:** Application Function
 - **Parameters:**
   - `task_id` (`str`): Task identity. REQUIRED
-  - `claim` (`str`): The factual claim being recorded. REQUIRED
-  - `status` (`Literal["FACT", "INFERENCE", "ASSUMPTION", "UNKNOWN", "CONFLICT"]`): Fact status. REQUIRED
-  - `ref_type` (`Literal["source_version_date", "path_symbol", "query_receipt", "command_receipt"]`): Reference type. REQUIRED
-  - `ref_value` (`str`): Source reference value (URL, path:line, receipt ID). REQUIRED
-  - `agent` (`str`): Agent identity writing this fact. REQUIRED
-  - `source_text` (`str | None`): Verbatim source excerpt supporting the claim. OPTIONAL
-- **Returns:** `FactRecord` — `{"fact_id": str, "task_id": str, "status": str, "created_at": str}`
+  - `fact_type` (`Literal["FACT", "INFERENCE", "ASSUMPTION", "UNKNOWN", "CONFLICT", "PROPOSAL"]`): Fact classification. REQUIRED
+  - `namespace` (`str`): Dot-separated scope (e.g. `"external.version"`, `"external.api"`). REQUIRED
+  - `key` (`str`): Fact identifier within namespace. REQUIRED
+  - `value` (`str`): Fact content — the material claim. REQUIRED
+  - `source_ref` (`dict`): Source Reference with `ref_type` (`Literal["source_version_date", "path_symbol", "query_receipt", "command_receipt"]`) and locator. REQUIRED
+  - `source_checkpoint` (`str`): Source Checkpoint hash this fact belongs to. REQUIRED
+- **Returns:** `FactRecord` — `{"fact_id": str, "task_id": str, "fact_type": str, "key": str, "created_at": str, "version": int}`
 - **Constraints:**
-  - Write — inserts one row into `facts` table in `task.db`
-  - `ref_type` must be one of the four allowed types — enforced by schema
-  - `agent` must match the calling agent identity
-  - `claim` max length: 2000 characters
-  - Immutable after write — no updates or deletes
+  - Parameterized upsert — same `(task_id, namespace, key)` overwrites with version increment
+  - `extra="forbid"` on input schema — unknown fields rejected
+  - `source_ref` must resolve to a stored Receipt or artifact
+  - `value` max length: 2000 characters
+  - Immutable after write — no updates or deletes (new version created on upsert)
 - **Errors:**
   - `ValidationError` — Pydantic schema validation failed (extra fields, wrong types)
-  - `IntegrityError` — duplicate `(task_id, claim, ref_value)` combination
+  - `ForeignKeyViolation` — `source_ref` points to nonexistent row
+  - `IntegrityError` — constraint violation
 - **Used in:** Step 3 (store every material claim), Step 4 (store follow-up facts), Step 5 (record contradictions), Review R-1, R-2, R-3
 
 ### `sql_query`
@@ -207,15 +208,16 @@ Researcher does not query the repository, choose architecture, or claim local im
 
 - **Type:** Application Function
 - **Parameters:**
-  - `model_name` (`str`): Pydantic model class name (e.g., `"SearchResults"`, `"FactRecord"`). REQUIRED
   - `data` (`dict[str, Any]`): Data to validate. REQUIRED
-- **Returns:** `ValidationResult` — `{"valid": bool, "errors": list[ValidationError] | None}` where `ValidationError = {"field": str, "message": str, "type": str}`
+  - `schema` (`str`): Pydantic model class name (e.g., `"SearchResults"`, `"FactRecord"`). REQUIRED
+  - `strict` (`bool`): Enable strict type coercion. OPTIONAL — defaults to `True`
+- **Returns:** `ValidationResult` — `{"valid": bool, "errors": list[{"loc": list[str], "msg": str, "type": str}] | None}`
 - **Constraints:**
   - All models use `extra="forbid"` — unknown fields rejected
   - Strict types enforced — no coercion (e.g., `"123"` rejected for `int` field)
   - Model must be registered in the schema registry
 - **Errors:**
-  - `ModelNotFound` — `model_name` not in schema registry
+  - `SchemaNotFound` — `schema` not in schema registry
   - `ValidationError` — returned as data (`valid: false`), not raised
 - **Used in:** Step 6 (validate SearchResults output), Review R-6 (external reference schema)
 
@@ -224,10 +226,10 @@ Researcher does not query the repository, choose architecture, or claim local im
 - **Type:** Application Function
 - **Parameters:**
   - `prompt` (`str`): Instruction for the model. REQUIRED
-  - `context` (`list[dict[str, str]]`): Input context items `[{"role": str, "content": str}]`. REQUIRED
   - `output_schema` (`str`): Pydantic model name for structured output. REQUIRED
-  - `max_tokens` (`int`): Token budget for this call. OPTIONAL, default `4096`
-  - `temperature` (`float`): Sampling temperature. OPTIONAL, default `0.0`
+  - `context` (`list[dict[str, str]]`): Input context items `[{"role": str, "content": str}]`. OPTIONAL — defaults to `[]`
+  - `max_tokens` (`int`): Token budget for this call. OPTIONAL — defaults to `4096`
+  - `temperature` (`float`): Sampling temperature. OPTIONAL — defaults to `0.0`
 - **Returns:** `LLMStepResult` — `{"output": dict[str, Any], "usage": {"input_tokens": int, "output_tokens": int}, "receipt_id": str}`
 - **Constraints:**
   - One bounded model call — no multi-turn conversation

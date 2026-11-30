@@ -538,20 +538,20 @@ Middleware does not author artifact content, approve packages, or release on a m
 
 - **Type:** Application Function
 - **Parameters:**
-  - `content` (`str | bytes`): Content to hash. Mutually exclusive with `path`. OPTIONAL
-  - `path` (`str`): File path to hash. Mutually exclusive with `content`. OPTIONAL
-- **Returns:** `HashResult` — `{"hex_digest": str, "byte_size": int}`
+  - `content` (`str | None`): Text to hash. REQUIRED if `file_path` is None
+  - `file_path` (`str | None`): File to hash. REQUIRED if `content` is None
+- **Returns:** `str` — lowercase hex-encoded SHA-256 digest
 - **Constraints:**
-  - Exactly one of `content` or `path` must be provided
-  - If `path` is provided, path must resolve inside `repo_root` — traversal sequences rejected
-  - Uses SHA-256 (hashlib) — deterministic, no salt
+  - Exactly one of `content` or `file_path` must be provided
+  - File path must resolve inside `repo_root` — traversal sequences rejected
+  - Uses `hashlib.sha256` — deterministic, no salt
+  - File reads use binary mode (`rb`) for deterministic hashing
   - Maximum input size: 50 MB
 - **Errors:**
-  - `NoInput`: Neither `content` nor `path` provided
-  - `AmbiguousInput`: Both `content` and `path` provided
-  - `PathEscapeError`: `path` resolves outside `repo_root`
-  - `FileNotFound`: `path` does not exist
-  - `InputTooLarge`: Content exceeds 50 MB
+  - `ValueError`: Neither or both of `content`/`file_path` provided
+  - `PathEscapeError`: `file_path` resolves outside `repo_root`
+  - `FileNotFoundError`: `file_path` does not exist
+  - `PermissionError`: Insufficient permissions to read file
 - **Used in:** Step 1, Step 2, Step 8, Reviews M-1, M-2
 
 ---
@@ -562,7 +562,7 @@ Middleware does not author artifact content, approve packages, or release on a m
 - **Parameters:**
   - `data` (`dict | list`): Data to validate. REQUIRED
   - `schema` (`str`): Pydantic model name (e.g., `ReviewJudgment`, `HandoffRecord`, `Finding`). REQUIRED
-  - `strict` (`bool`): Use `extra="forbid"` mode. OPTIONAL — defaults to `true`
+  - `strict` (`bool`): Enable strict type coercion. OPTIONAL — defaults to `True`
 - **Returns:** `ValidationResult` — `{"valid": bool, "errors": list[{"loc": list[str], "msg": str, "type": str}] | None}`
 - **Constraints:**
   - `schema` must be a registered Pydantic model name — arbitrary class names rejected

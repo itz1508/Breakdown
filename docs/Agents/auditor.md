@@ -32,7 +32,7 @@ Auditor never sees the Planner's private conversation. Auditor never edits the p
 - **Parameters:**
   - `query` (`str`): SQL SELECT statement. Parameterized queries only — no string interpolation. REQUIRED
   - `params` (`list[Any]`): Bind parameters for `?` placeholders. OPTIONAL — defaults to `[]`
-- **Returns:** `list[dict[str, Any]]` — rows as column-name-keyed dicts
+- **Returns:** `QueryResult` — `{"columns": list[str], "rows": list[list[Any]], "row_count": int}`
 - **Constraints:**
   - Connection opened with `sqlite3.connect(db_path, uri=True)` using `?mode=ro` — enforced at SQLite level, not convention
   - Maximum 1000 rows per query; raises if exceeded
@@ -118,16 +118,17 @@ Auditor never sees the Planner's private conversation. Auditor never edits the p
 - **Type:** Application Function
 - **Parameters:**
   - `data` (`dict[str, Any]`): Data to validate. REQUIRED
-  - `schema_name` (`str`): Registered Pydantic model name (e.g., `"Objection"`, `"AuditFindings"`). REQUIRED
-- **Returns:** `ValidationResult` — `{"valid": bool, "errors": list[str]}`
+  - `schema` (`str`): Registered Pydantic model name (e.g., `"Objection"`, `"AuditFindings"`). REQUIRED
+  - `strict` (`bool`): Enable strict type coercion. OPTIONAL — defaults to `True`
+- **Returns:** `ValidationResult` — `{"valid": bool, "errors": list[{"loc": list[str], "msg": str, "type": str}] | None}`
 - **Constraints:**
   - All schemas use `model_config = ConfigDict(extra="forbid", strict=True)`
   - `extra="forbid"` rejects any field not in the schema definition
   - `strict=True` disables type coercion (e.g., `"3"` does not become `3`)
   - Schema registry is immutable at runtime — no dynamic schema registration
 - **Errors:**
-  - `SchemaNotFoundError`: `schema_name` not in registry
-  - `ValidationError`: data does not conform (details in `errors` list)
+  - `SchemaNotFound`: `schema` not in registry
+  - `ValidationError` — returned as data (`valid: false`), not raised
 - **Used in:** Step 4 (validate objection structure), Step 5, Review A-6
 
 ### `run_seeded_defects`
@@ -155,9 +156,10 @@ Auditor never sees the Planner's private conversation. Auditor never edits the p
 - **Parameters:**
   - `prompt` (`str`): The generation prompt. REQUIRED
   - `output_schema` (`str`): Pydantic model name for structured output validation. REQUIRED
+  - `context` (`list[dict]`): Supporting context — objection evidence, review results. OPTIONAL — defaults to `[]`
   - `max_tokens` (`int`): Maximum tokens for the response. OPTIONAL — defaults to `1024`
   - `temperature` (`float`): Sampling temperature. OPTIONAL — defaults to `0.0`
-- **Returns:** `dict[str, Any]` — model response validated against `output_schema`
+- **Returns:** `LLMStepResult` — `{"output": dict[str, Any], "usage": {"input_tokens": int, "output_tokens": int}, "receipt_id": str}`
 - **Constraints:**
   - Exactly one model call per invocation — no loops, no retries by the tool itself
   - Used in Auditor ONLY for objection wording — not for analysis, not for decisions

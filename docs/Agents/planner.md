@@ -107,15 +107,16 @@ Builder must have no decision left after Planner finishes.
 
 - **Type:** Application Function
 - **Parameters:**
-  - `model_name` (`str`): Pydantic model class name (e.g., `"FileAction"`, `"Requirement"`, `"AcceptanceItem"`). REQUIRED
   - `data` (`dict[str, Any]`): Data to validate. REQUIRED
-- **Returns:** `ValidationResult` — `{"valid": bool, "errors": list[ValidationError] | None}` where `ValidationError = {"field": str, "message": str, "type": str}`
+  - `schema` (`str`): Pydantic model class name (e.g., `"FileAction"`, `"Requirement"`, `"AcceptanceItem"`). REQUIRED
+  - `strict` (`bool`): Enable strict type coercion. OPTIONAL — defaults to `True`
+- **Returns:** `ValidationResult` — `{"valid": bool, "errors": list[{"loc": list[str], "msg": str, "type": str}] | None}`
 - **Constraints:**
   - All models use `extra="forbid"` — unknown fields rejected
   - Strict types enforced — no coercion
   - Model must be registered in the schema registry
 - **Errors:**
-  - `ModelNotFound` — `model_name` not in schema registry
+  - `SchemaNotFound` — `schema` not in schema registry
   - `ValidationError` — returned as data (`valid: false`), not raised
 - **Used in:** Step 1 (validate requirements), Step 3 (validate File Actions), Step 4 (validate acceptance items), Review P-8
 
@@ -124,10 +125,10 @@ Builder must have no decision left after Planner finishes.
 - **Type:** Application Function
 - **Parameters:**
   - `prompt` (`str`): Instruction for the model. REQUIRED
-  - `context` (`list[dict[str, str]]`): Input context items `[{"role": str, "content": str}]`. REQUIRED
   - `output_schema` (`str`): Pydantic model name for structured output. REQUIRED
-  - `max_tokens` (`int`): Token budget for this call. OPTIONAL, default `4096`
-  - `temperature` (`float`): Sampling temperature. OPTIONAL, default `0.0`
+  - `context` (`list[dict[str, str]]`): Input context items `[{"role": str, "content": str}]`. OPTIONAL — defaults to `[]`
+  - `max_tokens` (`int`): Token budget for this call. OPTIONAL — defaults to `4096`
+  - `temperature` (`float`): Sampling temperature. OPTIONAL — defaults to `0.0`
 - **Returns:** `LLMStepResult` — `{"output": dict[str, Any], "usage": {"input_tokens": int, "output_tokens": int}, "receipt_id": str}`
 - **Constraints:**
   - One bounded model call — no multi-turn conversation
