@@ -38,6 +38,7 @@ No term may be invented unless the SDK has no equivalent and the concept does no
 | `External Research` (operation name) | **Rejected** | `web_search` / `search` | Researcher calls `web_fetch`, `registry_lookup`, `websearch`. The operation IS searching. |
 | `Manifest Generation` (operation name) | **Rejected** | `build_file_tree` / `build_manifest` | Name the tool call, not an abstract noun. |
 | `Manifest Generator` (component name) | **Keep** | `Manifest Generator` | Already in the spec. Now produces `FileTree` and `BuildManifest`. No rename needed. |
+| `store_generated_code_file` (tool name) | **Rejected** | `store_code_file` | Follows `CodeFile` rename. "Generated" is redundant. |
 | `Source Context` definition | **Fix definition** | Remove "evidence context" → "input context" | "Evidence" is banned. The definition says "evidence context supplied to a Run". Fix to "input context supplied to a Run". |
 | `Task Artifact Store` | **Simplify** | `artifact_store` | "Task" qualifier is redundant — artifacts are always task-scoped. |
 | `source_version_date` (ref type) | **Keep** | `source_version_date` | Specific and unambiguous. |
@@ -86,7 +87,17 @@ These terms match SDK/market practice or are unambiguous. Do not rename them.
 | `Strands Middleware` | AWS Strands SDK term — keep exactly |
 | `IntentSummary`, `ReviewedIntent` | Specific, unambiguous |
 | `no_repository` | Simple literal record |
-| `CodeFile` | *(new name, see above)* |
+| `CodeFile` | Replaces `GeneratedCodeFile` — "Generated" is obvious from Coder context |
+| `Repository Index` / `repo_index.db` | Discovery's searchable file/symbol metadata — literal DB name |
+| `Repository Context` | Application-supplied repo identity and Source Checkpoint |
+| `Manifest Generator` | Spec component — produces `FileTree` and `BuildManifest` |
+| `Intake Summary` | Spec component — produces `IntentSummary` |
+| `Middleware` / `Breakdown Review Middleware` | Spec component — review lane between stages. Use `Middleware` in prose, full name in schemas |
+| `Review Engine` | Spec component — executes registered Review Policies |
+| `Agent Definition` | Static declaration of agent purpose, operations, tools, contracts |
+| `Package Template` | Registered section structure for Implementation Package |
+| `Code Generation` | Standard term — direct, task-input-driven file authoring |
+| `File Mutation` | Standard term (GraphQL convention) — authorized file write to target repo |
 
 ---
 
