@@ -47,6 +47,12 @@ All `workflow_run.*` events arrive on the primary thread stream. Run events do *
 
 Treat unrecognized `result.type` as "run ended some other way"; treat unrecognized `error.type` as error.
 
+**Known `error.type` values for `workflow_run.error`:**
+
+| `error.type` | Cause |
+|---|---|
+| `max_workflow_runs_error` | Session already has 10 open runs; the new run was not created |
+
 ### Example Event JSON
 
 ```json
@@ -111,6 +117,8 @@ with client.beta.sessions.events.stream(session_id) as stream:
                 break
 ```
 
+**Tip:** To inspect what a workflow does, wait until all runs end, then send a message asking the agent to print the workflow program word for word — the agent can read the workflow file from its sandbox.
+
 ### Work-is-Done Condition
 
 The work is done when **both** are true:
@@ -127,13 +135,15 @@ A session can go idle (`budget_reached`, `requires_action`) while runs are still
 
 | Limit | Value |
 |---|---|
-| Child threads per session | 25 (primary thread doesn't count; run threads exempt) |
+| Child threads per session | 25 (primary thread doesn't count; run threads and advisor threads exempt) |
 | Threads working at once per run | 64 |
 | Total agents a workflow starts | 1,000 per run |
 | Run lifetime | 24 hours default (agent can set lower) |
 | Runs open per session | 10 default |
 
 Idle threads count toward the 25-child limit until archived.
+
+**Shared sandbox:** A run's threads all work inside the session's sandbox — every thread shares the same files and tools. Make tools your agents call safe to call twice (idempotent); a run can create more than one thread for the same piece of work.
 
 ### Primary Thread Events (Multiagent Activity)
 
@@ -155,6 +165,8 @@ for thread in client.beta.sessions.threads.list(session.id):
 ```
 
 Filter by status: `client.beta.sessions.threads.list(session.id, statuses=["running", "idle"])`
+
+`thread.agent.type` values: `"advisor"` for advisor consultation threads; `"inline"` for workflow-defined agents (use `thread.agent.name` to identify the specific agent).
 
 `parent_thread_id` is `null` for the primary thread. `workflow_run_id` is set only on run threads.
 

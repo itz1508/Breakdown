@@ -180,7 +180,7 @@ High-resolution uses up to ~3× more tokens. Downsample before sending if full f
 |---|---|
 | Blurry or pixelated | Use clear images; model accuracy degrades below ~200 px |
 | Important text | Keep text legible and not cropped; heavy JPEG compression makes text hard to read |
-| Oversized images | Pre-resize or crop; set `"oversized_image": "error"` on the block to get an error instead of silent downscale |
+| Oversized images | Pre-resize or crop; set `transformations: {"oversized_image": "error"}` on the block to get an error instead of silent downscale |
 | Multi-turn payloads growing | Upload with Files API and reference by `file_id` |
 
 ---
