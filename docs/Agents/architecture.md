@@ -121,6 +121,10 @@ Builder verifies all of these before touching any file.
 
 `integrity_error.*` findings are binary pass/fail — they block the pipeline. See [vocabulary.md](vocabulary.md) § Finding Grammar for the full taxonomy.
 
+### Audit Hooks
+
+Every `persist_*` tool fires a PostToolUse hook after execution. The hook appends an audit entry (tool name, parameters, receipt_id, timestamp) to `audit_trail.jsonl`. This is deterministic Host-side logging — not an agent operation. See [vocabulary.md](vocabulary.md) § Audit Hooks for the hook configuration pattern.
+
 ---
 
 ## State Machines
@@ -241,6 +245,16 @@ Every agent follows: **YAML in, Python body, JSON out.**
 | `ruamel.yaml` safe loader | For YAML input parsing — prevents code execution |
 | `hashlib.sha256` | Standard library only — no external hashing dependencies |
 | Source References | Every claim must cite `ref_type` + locator (`path_symbol`, `source_version_date`, `query_receipt`, `command_receipt`) |
+
+### Tool Result Format Convention
+
+Tool results sent to the model are plain strings — the model cannot parse raw Pydantic JSON reliably across all contexts.
+
+- **Return:** Pydantic model (Python-side type safety)
+- **Render:** `format_result(result) -> str` converts to human-readable text before sending to model
+- **Error:** Return error as plain string tool result — model sees it and can adjust
+
+Each tool's `format_result` should produce a concise summary: row counts, key fields, truncated previews. NOT the full serialized model.
 
 ---
 

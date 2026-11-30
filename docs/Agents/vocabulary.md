@@ -245,6 +245,67 @@ The SDK is fully async. All agent interactions use `async for` streaming.
 | **Constraint** | Not eligible for zero data retention |
 | **Breakdown use** | Researcher fan-out (conditional — per Section 8.6 architecture) |
 
+### Context Management
+
+Controls what stays in context as conversations grow. Configure per-agent.
+
+| Edit type | Trigger | Purpose |
+|---|---|---|
+| `clear_tool_uses_20250919` | `input_tokens` threshold | Drop old tool results to free context. `keep` preserves N most recent. `exclude_tools` protects critical results. |
+| `compact_20260112` | `input_tokens` threshold | Summarize older messages. Use after clearing. |
+
+Key config: `exclude_tools` — never clear results the agent needs to reference later.
+
+Breakdown defaults:
+
+| Agent | Clear threshold | Keep | Exclude | Compact threshold |
+|---|---|---|---|---|
+| Researcher | 100K tokens | 6 | `persist_fact` results | 180K |
+| Planner | 100K tokens | 8 | `gap_scan` results | 180K |
+| Middleware | 80K tokens | 4 | `run_review` results | 150K |
+| Coder / Discovery / Auditor | — | — | — | — (single-turn) |
+
+### Tool Result Format
+
+Tool results to the model are **plain strings**, not raw JSON. Pydantic models are the Python-side contract; the model sees formatted text.
+
+| Layer | Format | Example |
+|---|---|---|
+| Python return | Pydantic model | `QueryResult(columns=[...], rows=[...], row_count=5)` |
+| To model | Plain string | `"5 rows: file_path, symbol_name, line_number\nsrc/app.ts \| App \| 1\n..."` |
+| Error | Plain string | `"Error: path escapes workspace. Available roots: /workspace"` |
+
+Each tool implements `format_result(result) -> str` — concise summary with counts, key fields, truncated previews. Errors are tool results, not exceptions — the model sees them and can recover.
+
+### Agent Lifecycle (Application-level)
+
+Middleware acts as supervisor. These are Application-level orchestration operations, not agent tools.
+
+| Operation | Purpose |
+|---|---|
+| `get_agent_status` | Returns status of all active agents: `"discovery: completed, researcher: active, planner: blocked"` |
+| `cancel_agent` | Cancel a running agent that exceeded budget or time. Cleanup: `asyncio.gather(*tasks, return_exceptions=True)` |
+
+### Permission Modes
+
+| Mode | Behavior | Breakdown use |
+|---|---|---|
+| `"plan"` | Creates plan without executing any tools | Planner generates Implementation Package for review before Coder executes |
+| *(default)* | Tools execute with approval rules from `allowed_tools` | All other agents |
+
+### Audit Hooks
+
+PostToolUse hooks fire after tool execution. Configure in `.claude/settings.local.json`.
+
+| Hook matcher | Fires after | Breakdown use |
+|---|---|---|
+| `persist_fact` | Fact written to `task.db` | Append to audit log |
+| `persist_mutation` | File Action applied | Append to mutation audit trail |
+| `persist_result` | Review Result stored | Append to review audit trail |
+| `store_code_file` | CodeFile stored | Append to artifact audit trail |
+
+Pattern: `{"hooks": {"PostToolUse": [{"matcher": "persist_*", "hooks": [{"type": "command", "command": "audit_logger.py"}]}]}}`
+
 ---
 
 ## Flow Types (unchanged from confirmed paste)

@@ -327,6 +327,10 @@ Researcher is **tool-heavy, multi-turn, adaptive**. It calls `web_fetch`, `regis
 
 **allowed_tools:** `["WebSearch", "Read", "Glob"]` — full multimodal research (vision + search + files).
 
+**Context management:** Clear tool results at 100K input tokens (`keep: 6`, `exclude_tools: ["persist_fact"]`). Compact at 180K. Researcher's adaptive loop can exceed context — these edits preserve research progress while freeing space.
+
+**Token budget:** Cache token counts with `_token_cache` pattern to avoid repeated API calls. Track `cache_read_input_tokens` + `cache_creation_input_tokens` in usage accounting — these are real input tokens even though cached.
+
 **Recommendation:** Keep on direct OpenAI-compatible calls. The adaptive research loop is application-managed Python. PTC only if qualified per Section 8.6 of the architecture.
 
 ## Forbidden

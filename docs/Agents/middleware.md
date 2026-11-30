@@ -693,6 +693,12 @@ Middleware is **zero model calls by default** (`background_host` flow). Model ju
 
 **allowed_tools:** `["Read"]` for deterministic policies; `["Read", "WebSearch"]` conditional for judgment policies that need external validation.
 
+**Supervisor lifecycle:** Middleware tracks agent status (`completed`/`failed`/`blocked`) and can cancel agents that exceed budgets or time limits. Implementation: `asyncio.create_task` per agent + `task.cancel()` + `asyncio.gather(return_exceptions=True)` for cleanup.
+
+**Permission mode:** When reviewing Planner output, Middleware can invoke Planner in `"plan"` mode — Planner produces the Implementation Package structure without executing any file operations. Middleware reviews the plan before authorizing Coder.
+
+**Context management:** Clear tool results at 80K input tokens (`keep: 4`, `exclude_tools: ["run_review"]`). Compact at 150K. Middleware's 24-tool toolkit generates large result payloads — context management prevents overflow during complex multi-review handoffs.
+
 **Recommendation:** Keep Middleware as direct Python for deterministic policies (`background_host`). Use OpenAI-compatible `llm_step` only for the few policies that need model judgment. Do not confuse Breakdown Middleware with Strands Middleware — they are separate layers.
 
 ## Forbidden
