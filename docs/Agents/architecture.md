@@ -222,11 +222,76 @@ All Pydantic models use `extra="forbid"` and strict types. YAML uses `ruamel.yam
 
 ---
 
+## Schema Contracts
+
+### Input/Output Pattern
+
+Every agent follows: **YAML in, Python body, JSON out.**
+
+- **Input:** Pydantic model with `extra="forbid"` and strict types. Unknown fields rejected.
+- **Body:** Python function consuming the validated input, calling tools, producing output.
+- **Output:** Pydantic model serialized to JSON. Validated before storage.
+
+### Shared Rules
+
+| Rule | Detail |
+|---|---|
+| `extra="forbid"` | No unknown fields — prevents agents from adding unauthorized data |
+| Strict types | No implicit coercion (str→int, etc.) |
+| `ruamel.yaml` safe loader | For YAML input parsing — prevents code execution |
+| `hashlib.sha256` | Standard library only — no external hashing dependencies |
+| Source References | Every claim must cite `ref_type` + locator (`path_symbol`, `source_version_date`, `query_receipt`, `command_receipt`) |
+
+---
+
+## Security Boundaries
+
+### Agent Isolation
+
+| Boundary | Enforcement |
+|---|---|
+| Auditor cannot see Planner's conversation | Input contract excludes it (`extra="forbid"`) |
+| Auditor's DB is read-only | `open_readonly_db` — SQLite URI `?mode=ro` |
+| Builder cannot generate content | Zero `llm_step` calls — no model SDK |
+| Builder writes only to `writable_paths` | `path_allowed` checks against Build Authorization |
+| Middleware cannot author artifact content | Structural — no content-producing tools |
+| Agents cannot self-approve | Approval is Application + User, never agent |
+| Agents cannot advance workflow state | Handoff decisions are Middleware's, state transitions are Application's |
+
+### Path Safety
+
+All file operations use `resolve_safe_path` (via `path_allowed` tool):
+- Symlinks resolved to real target
+- `..` traversal blocked if it escapes sandbox
+- Absolute paths rejected unless under sandbox root
+- Case-sensitive comparison on all platforms
+
+### Hash Integrity
+
+- `workspace_sha256` computed with `normalize_line_endings` for cross-OS consistency
+- `package_sha256` computed from canonical JSON (sorted keys, no whitespace variation)
+- Before/after hashes recorded for every File Action via `persist_mutation`
+- Drift detection: any change after `verify_all` invalidates the seal
+
+---
+
+## Dependencies
+
+From `pyproject.toml`:
+- `openai>=1.50,<3` — OpenAI-compatible API for `llm_step`
+- `pydantic>=2.0` — schema validation with `extra="forbid"` and strict types
+- `ruamel.yaml` — safe YAML loading for agent contracts
+- Standard library only: `hashlib`, `sqlite3`, `pathlib`, `subprocess`, `tempfile`, `os`
+
+No additional dependencies for Builder (pure stdlib). No Anthropic SDK dependency (OpenAI-compatible API used throughout).
+
+---
+
 ## Cross-OS Determinism
 
 The pipeline produces identical results on Windows, macOS, and Linux:
 
-- **Line endings:** `normalize_bytes()` converts `CRLF` → `LF` before hashing
+- **Line endings:** `normalize_line_endings()` converts `CRLF` → `LF` before hashing
 - **Paths:** All paths stored and compared as POSIX (`/`-separated) via `Path.as_posix()`
 - **SQLite:** Read-only connections use `Path.as_uri() + "?mode=ro"` (works across all platforms)
 - **Ignored directories:** `.git`, `.breakdown`, `__pycache__`, `.venv`, `node_modules` are excluded from workspace hashing
