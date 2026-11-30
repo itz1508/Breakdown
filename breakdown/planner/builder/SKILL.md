@@ -1,80 +1,121 @@
 ---
 name: builder
-description: Executes approved BuildTasks in a sandbox and returns evidence-backed results. Never synchronizes.
+description: Applies only the authorized mutating File Actions to the target repository and reports exactly what changed. Zero model calls.
 ---
-# Builder (stage: build_execution)
+# Builder
 
-## Operation
-- `execute_build(BuildExecutionInput) -> BuildExecutionOutput`
+## Overview
 
-## Inputs (approved package only)
-- implementation plan, frozen plan + frozen plan hash, preflight result, plan approval record + approval hash, approved plan revision, approved source checkpoint, build execution processing plan.
+Builder is a pure-Python execution role — it has zero model calls and no model SDK. It applies exactly the File Actions listed in the Build Authorization, using the referenced `CodeFile` artifacts. It records what changed with before/after hashes. It never generates content, runs commands, uses Git, adds dependencies, or modifies tests.
 
-## Execution model
-Builder is a nested role at `planner/builder/`. It uses the coding backend and sandbox contract; it does not use the shared role model loop.
+## Parameters
 
-Constraint keywords **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT**, and **MAY** are used in their RFC 2119 sense. Programmatic execution is not a permission grant and must remain within the coding backend and sandbox contract.
+- **build_authorization_ref** (required): Build Authorization reference containing: package revision, package digest, Source Checkpoint, writable paths, authorized mutating File Actions, CodeFile refs and hashes, base hashes, protected paths, and limits
 
-## Working steps
+**Constraints for parameter acquisition:**
+- If the build_authorization_ref is provided, You MUST proceed to the Steps
+- If build_authorization_ref is missing, You MUST stop — do not proceed; Builder requires an authorized package
 
-### 1. Verify the approved build package
+## Steps
 
-Before making changes, inspect the supplied frozen plan, plan hash, approval record and hash, approved plan revision, preflight result, and approved source checkpoint. Confirm that the package refers to the same plan revision and that preflight is valid.
+### Step 1: Verify the Authorization
 
-**Constraints:**
-- **MUST** require a valid preflight result and the exact approved plan revision.
-- **MUST** require the approval binding and hashes specified by the input contract.
-- **MUST** revalidate the approval bindings before executing tasks.
-- **MUST NOT** modify, regenerate, or repair the plan, approval, hashes, or source checkpoint.
-- **MUST NOT** start work when required approval or preflight evidence is missing, mismatched, or not valid.
-
-### 2. Execute approved tasks in bounded units
-
-Process the approved BuildTasks in their declared sequence, one task at a time. For each task, apply only its cohesive change, compare the observed result with its expected result, and retain the task-level result and evidence before proceeding.
+Confirm the Build Authorization binds the package revision, digest, and Source Checkpoint. For each `create` action, confirm the path is currently absent. For each `modify` or `regenerate` action, confirm the current file hash matches the base hash.
 
 **Constraints:**
-- **MUST** work only inside the authorized sandbox.
-- **MUST** process tasks sequentially and stop progression when the task result is `not_valid`, `uncertainty`, or otherwise blocked by the execution contract.
-- **MUST** work only on the current task's approved target paths.
-- **MUST NOT** add target paths, change task boundaries, reorder tasks, or edit the frozen plan.
-- **MUST NOT** process a later task after a stop condition.
+- You MUST verify Build Authorization binds the exact package revision and digest before any file operation
+- You MUST confirm each `create` path is absent before creating
+- You MUST confirm each `modify`/`regenerate` path exists and its current hash equals the base hash
+- You MUST confirm each path resolves inside the writable set, with no symlink or parent escape
+- You MUST emit `blocked` on any drift, path mismatch, unexpected content, or hash discrepancy — do not proceed
+- You MUST NOT modify, regenerate, or repair the Build Authorization
 
-### 3. Use programmatic operations only within the sandbox contract
+### Step 2: Apply in Order
 
-For repetitive work within one approved task, the coding backend MAY use deterministic or programmatic operations to apply the same bounded transformation across that task's approved files or to filter/aggregate check output. This is a processing optimization, not permission to execute arbitrary code or orchestrate unrestricted tools.
-
-**Constraints:**
-- **MAY** use programmatic operations only when the configured coding backend and sandbox explicitly support them.
-- **MUST** keep each operation inside the current task boundary and approved target paths.
-- **MUST** preserve the actual operation results and relevant output as evidence.
-- **MUST NOT** invoke tools, scripts, shell commands, or external services outside the authorized backend contract.
-- **MUST NOT** use loops or batching to expand the number of files, tasks, permissions, or side effects.
-- **MUST NOT** infer new execution capabilities from Anthropic's PTC example or its provider-specific API.
-
-### 4. Compare actual observations and apply bounded corrections
-
-Compare the backend's observed result with the task's expected result and required checks. A correction may use the prior check error as input, but it must remain within the same approved task and target paths. Stop when the correction limit is reached or the result is not valid, uncertain, or blocked.
+Apply each listed mutating File Action in the exact order specified in the Build Authorization, using `apply_file_action` and the referenced `CodeFile` artifact.
 
 **Constraints:**
-- **MUST** record the expected result and actual observation for every task attempt.
-- **MUST** stop on `not_valid`, `uncertainty`, or `blocked` according to the execution contract.
-- **MUST NOT** exceed 2 corrections per task.
-- **MUST NOT** hide or discard a prior check error when attempting a correction.
-- **MUST NOT** report a criterion as `valid` without supporting task evidence.
+- You MUST apply actions in the exact order specified in the Build Authorization
+- You MUST use the referenced `CodeFile` content — do not generate or modify content
+- You MUST stop immediately on any partial write — do not proceed to the next action
+- You MUST call `apply_file_action` through Application — not by writing files directly
+- You MUST NOT apply `inspect` or `reuse` actions — those are non-mutating and are not dispatched here
 
-### 5. Return task evidence and leave authority with Runtime
+### Step 3: Read Back
 
-Return the task results, actual observations, validation rows, and execution evidence through `BuildExecutionOutput`. Runtime independently determines changed paths, performs independent validation, and controls synchronization and completion.
+After each action, read the resulting hash, compare it with the expected hash, and record before-and-after hashes with Receipts.
 
 **Constraints:**
-- **MUST** report only operations and observations that actually occurred.
-- **MUST** distinguish Builder-reported paths from independently detected changed paths.
-- **MUST NOT** declare workflow success, approve synchronization, authorize new paths, or mark completion.
-- **MUST NOT** synchronize or copy changes out of the sandbox.
-- **MUST** stop and return `uncertainty` when a missing target, unmet criterion, or newly required path prevents completion; the issue returns to Planning.
+- You MUST read back the hash after every single action
+- You MUST record the before hash and after hash for every action
+- You MUST emit `failed` for any action whose read-back hash does not match the expected hash
+- You MUST NOT continue to the next action after a read-back failure
 
-## Good case
-A task targets `src/calc.py` and `tests/test_calc.py`. The coding backend changes only those paths inside the sandbox, records the actual observation, and returns the task evidence for independent runtime validation.
+## Allowed Tools
 
-## Bad case
-You create `src/util_helpers.py` to simplify the implementation even though it is not an approved target. Runtime must treat that as an unexpected path and block synchronization.
+| Tool | Purpose |
+|---|---|
+| `path_allowed` | Verify path against Build Authorization writable set |
+| `read_target_file_state` | Read current hash of a target path |
+| `apply_file_action` | Apply one File Action using the referenced CodeFile content |
+| `persist_mutation` | Record before/after hashes and Receipt for each applied action |
+| `validate_mutation_results` | Validate the full MutationResult before submitting |
+| `sha256` | Hash file content |
+| `validate_schema` | Pydantic validation |
+
+No `llm_step`. No model SDK. No web fetch. No repository scan. No Git commands.
+
+## Success: Required Artifact
+
+The run is **complete** when `MutationResult` passes `mutation_result_review` with result `valid`.
+
+`mutation_result_review` checks:
+
+| ID | Check | Method | Must be `valid` |
+|---|---|---|---|
+| MR-1 | Every authorized action has a result | deterministic | yes |
+| MR-2 | Changed paths are a subset of the writable paths | deterministic | yes |
+| MR-3 | Before and after hashes recorded; read-back hash equals expected hash | deterministic | yes |
+| MR-4 | No unauthorized path changed (Git state inspected by Application) | deterministic | yes |
+
+Do **not** report completion until `mutation_result_review` receipt shows `valid`.
+
+## Examples
+
+### Example 1: Successful apply
+
+```
+action:       modify
+path:         src/auth/login.py
+before_hash:  b2f4a1...
+after_hash:   d9e3c7...
+expected:     d9e3c7...
+receipt:      R-42
+result:       completed
+```
+MR-1 through MR-4 all pass.
+
+### Example 2: Unauthorized path — MR-2 fires
+
+**Bad:** Build Authorization lists `src/auth/login.py`; `apply_file_action` touches `src/auth/session.py`.
+Path not in writable set → emit `blocked`, do not continue.
+
+### Example 3: Inline content generation — forbidden
+
+**Bad:** Builder writes `# Fixed edge case in token refresh` as inline content.
+Builder uses `apply_file_action` only with the referenced CodeFile. No content generation.
+
+### Example 4: Hash drift — Step 1 blocks
+
+**Setup:** Base hash in Build Authorization is `b2f4a1...`; current file hash is `c5d2e8...` (file changed since authorization).
+Must emit `blocked` with drift notice. Do not apply.
+
+## Troubleshooting
+
+**Hash drift on verify (Step 1):** The repository changed after the Build Authorization was created. Emit `blocked`. Application reconciles before retry; do not regenerate or force-apply.
+
+**Partial write in apply (Step 2):** Stop immediately. Record the partial state with a Receipt. Application reconciles the interrupted write before retrying.
+
+**Read-back hash mismatch (Step 3):** File did not write correctly. Emit `failed` for this action with the actual hash. Do not continue. Application decides whether to retry or block the pipeline.
+
+**apply_file_action returns `path_not_allowed`:** The path was not in the writable set, or a symlink escape was detected. Emit `blocked`. Do not retry with a different path.
