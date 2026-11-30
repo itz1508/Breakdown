@@ -11,11 +11,11 @@ No term may be invented unless the SDK has no equivalent and the concept does no
 |---|---|---|
 | Use "fact", not "evidence" | `evidence`, `EvidenceMap`, `EvidenceRequest` | `fact`, `FilesystemIndex`, `fact_request` |
 | Use "review", not "check" | `check`, `checks`, `CheckResult` | `review`, `reviews`, `review_result` |
-| Name from what it IS, not what it represents | `RepositoryEvidenceMap`, `ExternalResearchMap` | `FilesystemIndex`, `research_facts` |
-| No invented compound nouns | `InternalScaffoldingMap`, `ProjectStructureManifest` | rejected / `StructureManifest` |
+| Name from what it IS, not what it represents | `RepositoryEvidenceMap`, `ExternalResearchMap` | `FilesystemIndex`, `SearchResults` |
+| No invented compound nouns | `InternalScaffoldingMap`, `ProjectStructureManifest` | rejected / `FileTree` |
 | Prefer SDK/market terms before coining new ones | `Model Step` (invented) | `llm_step` (tool name in use) |
 | snake_case for tools and operations | `scan_repo`, `sql_read`, `path_allowed` | unchanged |
-| PascalCase for artifact kinds | `FilesystemIndex`, `StructureManifest`, `CodeFile` | unchanged |
+| PascalCase for artifact kinds | `FilesystemIndex`, `FileTree`, `CodeFile` | unchanged |
 
 ---
 
@@ -25,14 +25,21 @@ No term may be invented unless the SDK has no equivalent and the concept does no
 |---|---|---|---|
 | `RepositoryEvidenceMap` | **Rejected** | `FilesystemIndex` | "Evidence" is not a market term. The artifact IS the indexed filesystem. Use the tool that produces it: `build_repo_index` → `FilesystemIndex`. |
 | `Repository Evidence Map Review` | **Rejected** | `filesystem_review` | Rename follows the artifact. Already confirmed in the filesystem_review policy. |
-| `ExternalResearchMap` | **Rejected** | `research_facts` | "Map" is vague. Researcher writes fact rows to `task.db`. The artifact kind is `research_facts`. |
-| `ExternalResearchMap Review` | **Rejected** | `research_facts_review` | Follows artifact rename. |
-| `ProjectStructureManifest` | **Rejected** | `StructureManifest` | "Project" is redundant context. "Structure" + "Manifest" is sufficient and matches market usage (Webpack BuildManifest, etc.). |
-| `Project Structure Manifest Review` | **Rejected** | `structure_manifest_review` | Follows artifact rename. |
+| `ExternalResearchMap` | **Rejected** | `SearchResults` | "Map" is vague. Researcher calls `web_fetch`, `registry_lookup`, `websearch` — the output is search results. |
+| `ExternalResearchMap Review` | **Rejected** | `search_results_review` | Follows artifact rename. |
+| `ProjectStructureManifest` | **Rejected** | `FileTree` | Every file explorer, VS Code, and GitHub calls it a file tree. "Manifest" is for build outputs. |
+| `Project Structure Manifest Review` | **Rejected** | `file_tree_review` | Follows artifact rename. |
 | `GeneratedCodeFile` | **Rejected** | `CodeFile` | "Generated" is obvious from context (Coder is the producer). `CodeFile` matches market usage (similar to `SourceFile`). |
 | `GeneratedCodeFile Review` | **Rejected** | `code_file_review` | Follows artifact rename. |
 | `InternalScaffoldingMap` | **Rejected** | *(no replacement — concept removed)* | Invented term with no market equivalent. Scaffolding is a build-process word. Discovery produces `FilesystemIndex`. |
 | `Internal Scaffolding Review` | **Rejected** | `filesystem_review` (Middleware) | Was incorrectly placed inside Discovery. Reviews belong to Middleware. |
+| `Repository Query` (operation name) | **Rejected** | `scan_repo` / `query_repo` | Use the tool name. "Repository Query" is an invented noun phrase for what `scan_repo` already does. |
+| `Repository Query Result` | **Rejected** | `QueryResult` | Standard. No need for "Repository" qualifier. |
+| `External Research` (operation name) | **Rejected** | `web_search` / `search` | Researcher calls `web_fetch`, `registry_lookup`, `websearch`. The operation IS searching. |
+| `Manifest Generation` (operation name) | **Rejected** | `build_file_tree` / `build_manifest` | Name the tool call, not an abstract noun. |
+| `Manifest Generator` (component name) | **Rejected** | `TreeBuilder` | It produces `FileTree` and `BuildManifest`. "Manifest Generator" is stale after the rename. |
+| `Source Context` definition | **Fix definition** | Remove "evidence context" → "input context" | "Evidence" is banned. The definition says "evidence context supplied to a Run". Fix to "input context supplied to a Run". |
+| `Task Artifact Store` | **Simplify** | `artifact_store` | "Task" qualifier is redundant — artifacts are always task-scoped. |
 | `source_version_date` (ref type) | **Keep** | `source_version_date` | Specific and unambiguous. |
 | `path_symbol` (ref type) | **Keep** | `path_symbol` | Standard. |
 | `query_receipt` (ref type) | **Keep** | `query_receipt` | Standard. |
@@ -58,7 +65,9 @@ These terms match SDK/market practice or are unambiguous. Do not rename them.
 | `Mutating File Action`, `Non-mutating File Action` | GraphQL "mutation" is mainstream; qualifier is necessary |
 | `Build Authorization` | Standard authorization vocabulary |
 | `BuildManifest` | Identical to Webpack/Vite/esbuild usage |
-| `StructureManifest` | *(new name, see above)* |
+| `FileTree` | VS Code, GitHub, every file explorer calls it this — replaces `ProjectStructureManifest` |
+| `SearchResults` | Standard — replaces `ExternalResearchMap` |
+| `TreeBuilder` | Produces `FileTree` and `BuildManifest` — replaces `Manifest Generator` |
 | `Implementation Package`, `Package Revision` | Standard package management vocabulary |
 | `Package State` | Standard state machine vocabulary |
 | `Mutation Admission` | Precise: Application admits or rejects, separate from approval |
@@ -87,9 +96,9 @@ These terms match SDK/market practice or are unambiguous. Do not rename them.
 | Artifact kind | Produced by | Replaces |
 |---|---|---|
 | `FilesystemIndex` | Discovery | `RepositoryEvidenceMap` |
-| `research_facts` | Researcher | `ExternalResearchMap` |
-| `StructureManifest` | Manifest Generator | `ProjectStructureManifest` |
-| `BuildManifest` | Manifest Generator | *(unchanged)* |
+| `SearchResults` | Researcher | `ExternalResearchMap` |
+| `FileTree` | TreeBuilder | `ProjectStructureManifest` |
+| `BuildManifest` | TreeBuilder | *(unchanged)* |
 | `CodeFile` | Coder | `GeneratedCodeFile` |
 | `MutationResult` | Builder | *(unchanged)* |
 | `AuditFindings` | Auditor | *(unchanged)* |
@@ -105,8 +114,8 @@ These terms match SDK/market practice or are unambiguous. Do not rename them.
 | `intent_review` | `IntentSummary` | *(unchanged)* |
 | `filesystem_review` | `FilesystemIndex` | `repository_evidence_map_review` |
 | `research_scope_review` | Research Scope Decision | *(unchanged)* |
-| `research_facts_review` | `research_facts` | `external_research_map_review` |
-| `structure_manifest_review` | `StructureManifest` | `project_structure_manifest_review` |
+| `search_results_review` | `SearchResults` | `external_research_map_review` |
+| `file_tree_review` | `FileTree` | `project_structure_manifest_review` |
 | `package_gap_review` | Implementation Package | *(unchanged)* |
 | `code_file_review` | `CodeFile` | `generated_code_file_review` |
 | `build_manifest_review` | `BuildManifest` | *(unchanged)* |
