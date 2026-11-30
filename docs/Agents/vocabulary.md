@@ -25,7 +25,7 @@ No term may be invented unless the SDK has no equivalent and the concept does no
 |---|---|---|---|
 | `RepositoryEvidenceMap` | **Rejected** | `FilesystemIndex` | "Evidence" is not a market term. The artifact IS the indexed filesystem. Use the tool that produces it: `build_repo_index` → `FilesystemIndex`. |
 | `Repository Evidence Map Review` | **Rejected** | `filesystem_review` | Rename follows the artifact. Already confirmed in the filesystem_review policy. |
-| `ExternalResearchMap` | **Rejected** | `SearchResults` | "Map" is vague. Researcher calls `web_fetch`, `registry_lookup`, `websearch` — the output is search results. |
+| `ExternalResearchMap` | **Rejected** | `SearchResults` | "Map" is vague. Researcher calls `web_fetch`, `registry_lookup`, `installed_version` — the output is search results. |
 | `ExternalResearchMap Review` | **Rejected** | `search_results_review` | Follows artifact rename. |
 | `ProjectStructureManifest` | **Rejected** | `FileTree` | Every file explorer, VS Code, and GitHub calls it a file tree. "Manifest" is for build outputs. |
 | `Project Structure Manifest Review` | **Rejected** | `file_tree_review` | Follows artifact rename. |
@@ -35,7 +35,7 @@ No term may be invented unless the SDK has no equivalent and the concept does no
 | `Internal Scaffolding Review` | **Rejected** | `filesystem_review` (Middleware) | Was incorrectly placed inside Discovery. Reviews belong to Middleware. |
 | `Repository Query` (operation name) | **Rejected** | `scan_repo` / `query_repo` | Use the tool name. "Repository Query" is an invented noun phrase for what `scan_repo` already does. |
 | `Repository Query Result` | **Rejected** | `QueryResult` | Standard. No need for "Repository" qualifier. |
-| `External Research` (operation name) | **Rejected** | `web_search` / `search` | Researcher calls `web_fetch`, `registry_lookup`, `websearch`. The operation IS searching. |
+| `External Research` (operation name) | **Rejected** | `web_search` / `search` | Researcher calls `web_fetch`, `registry_lookup`, `installed_version`. The operation IS searching. |
 | `Manifest Generation` (operation name) | **Rejected** | `build_file_tree` / `build_manifest` | Name the tool call, not an abstract noun. |
 | `Manifest Generator` (component name) | **Keep** | `Manifest Generator` | Already in the spec. Now produces `FileTree` and `BuildManifest`. No rename needed. |
 | `store_generated_code_file` (tool name) | **Rejected** | `store_code_file` | Follows `CodeFile` rename. "Generated" is redundant. |
@@ -183,10 +183,11 @@ These terms match SDK/market practice or are unambiguous. Do not rename them.
 
 | Pattern | API | When to use |
 |---|---|---|
-| **Stateless query** | `query(prompt, options)` | Single-turn agents: Coder, Builder |
-| **Stateful client** | `ClaudeSDKClient(options)` context manager | Multi-turn agents: Researcher, Planner |
+| **Stateless query** | `query(prompt, options)` | Single-turn agents: Coder, Discovery, Auditor |
+| **Stateful client** | `ClaudeSDKClient(options)` context manager | Multi-turn agents: Researcher, Planner, Middleware (judgment policies) |
 | **Session resume** | `ClaudeAgentOptions.resume = session_id` | Continue interrupted work across context windows |
 | **Session fork** | `fork_session(session_id, up_to_message_id?)` | Branch from a checkpoint for adversarial review |
+| **Not applicable** | Direct Python, no SDK | Builder (zero model calls) |
 
 ### ClaudeAgentOptions (agent configuration)
 

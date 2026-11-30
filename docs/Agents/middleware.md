@@ -150,7 +150,7 @@ Middleware is **zero model calls by default** (`background_host` flow). Model ju
 | Strands Agents SDK | Conditional | Strands middleware intercepts at `InvokeModelStage` and `ExecuteToolStage` — useful if integrating with Strands-based agents. But Breakdown Middleware is separate from Strands middleware. |
 | LangChain / LangGraph | No benefit | The review-route-correct loop is a simple state machine in Python. Framework adds weight. |
 
-**Tool search:** Middleware has 24 tools — the largest toolkit in the system. Use `tool_search_tool_regex_20251119` with `defer_loading: true` on specialized tools (`run_adversarial_review`, `run_gap_analysis`, `run_seeded_defects`, `validate_patch`, `run_preflight`). Keep `sql_query`, `read_artifact`, `run_review`, `persist_result`, `decide_handoff` non-deferred (the 5 most frequent).
+**Tool search:** Middleware has 24 tools — the largest toolkit in the system. Use `tool_search_tool_regex_20251119` with `defer_loading: true` on specialized tools (`run_adversarial_review`, `run_gap_analysis`, `validate_patch`, `run_preflight`, `create_objection_batch`). Keep `sql_query`, `read_artifact`, `run_review`, `persist_result`, `decide_handoff` non-deferred (the 5 most frequent).
 
 **Session pattern:** Stateful `ClaudeSDKClient` for policies that need `run_judgment`. Stateless for deterministic-only policies.
 
@@ -168,5 +168,5 @@ Middleware is **zero model calls by default** (`background_host` flow). Model ju
 - Resolve or withdraw objections (only the user can)
 - Write patches that are not on the deterministic allowlist
 - Bypass `max_correction_cycles`
-- Promote `UNKNOWN` to `FACT` without new evidence
+- Promote `UNKNOWN` to `FACT` without new supporting facts
 - Convert `uncertainty` to `valid` or `not_valid` to continue the workflow
