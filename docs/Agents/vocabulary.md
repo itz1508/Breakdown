@@ -306,6 +306,200 @@ PostToolUse hooks fire after tool execution. Configure in `.claude/settings.loca
 
 Pattern: `{"hooks": {"PostToolUse": [{"matcher": "persist_*", "hooks": [{"type": "command", "command": "audit_logger.py"}]}]}}`
 
+### Output Type Enforcement
+
+Every agent declares `output_type` — a Pydantic model the SDK enforces as the agent's final output schema. The model MUST return valid schema or the run fails.
+
+| Agent | `output_type` |
+|---|---|
+| Discovery | `FilesystemIndex` |
+| Researcher | `SearchResults` |
+| Planner | `ImplementationPackage` (contains FileTree, BuildManifest, File Actions) |
+| Coder | `CodeFile` |
+| Auditor | `AuditFindings` |
+| Builder | `MutationResult` |
+| Middleware | `HandoffDecision` or `FinalReviewResult` (depends on policy) |
+
+### Guardrails (input/output validation with tripwire)
+
+| Guardrail type | When | Tripwire behavior |
+|---|---|---|
+| `InputGuardrail` | Before agent processes input | `tripwire_triggered=True` → short-circuit, agent never runs |
+| `OutputGuardrail` | After agent produces output | `tripwire_triggered=True` → output rejected, run fails |
+
+Breakdown mapping:
+- `integrity_error.*` findings → `InputGuardrail` with tripwire on hash mismatch
+- `not_valid.*` findings → `OutputGuardrail` with tripwire on unsupported_addition, contradicts_fact, out_of_scope
+- Builder pre-flight hash check → `InputGuardrail` with tripwire on `package_sha256` mismatch
+
+### RunContext Dependency Injection
+
+Shared parameters (`task_id`, `db_path`, `source_checkpoint`, `workspace_root`) are injected via typed context instead of passing to every tool:
+
+```
+@dataclass
+class AgentContext:
+    task_id: str
+    db_path: Path
+    source_checkpoint: str
+    workspace_root: Path
+
+# Tools receive context automatically:
+async def sql_query(ctx: RunContext[AgentContext], query: str, params: list) -> QueryResult:
+    conn = open_readonly_db(ctx.context.db_path)
+    ...
+```
+
+### Tool Access Control
+
+| Property | Purpose | Breakdown use |
+|---|---|---|
+| `needs_approval` | Pause run, return pending approval before executing | Builder's `apply_file_action` — Application verifies before each write |
+| `is_enabled(ctx, agent) -> bool` | Hide tool from model at runtime | Middleware: hide `run_judgment` for deterministic-only policies. Hide `run_adversarial_review` for non-critical policies |
+| `allowed_callers=["programmatic"]` | Restrict tool to programmatic calls only | `persist_mutation`, `persist_release_receipt` — only from verified code paths |
+| `timeout` + `timeout_behavior` | Per-tool timeout with error handling | `web_fetch`: 30s `error_as_result`. `apply_file_action`: 60s `raise_exception` |
+
+### Tool Namespaces
+
+Group related tools for large toolkits. Combined with `ToolSearchTool()` for discovery.
+
+| Namespace | Tools | Agent |
+|---|---|---|
+| `review` | `run_review`, `run_judgment`, `run_adversarial_review`, `run_gap_analysis` | Middleware |
+| `persist` | `persist_result`, `persist_release_receipt`, `persist_fact` | Middleware, Discovery, Builder |
+| `route` | `route_remediation`, `route_fact_request`, `decide_handoff` | Middleware |
+| `verify` | `verify_handoff_refs`, `verify_all`, `validate_schema`, `validate_patch` | Middleware |
+
+### Tracing
+
+Structured observability for the audit trail.
+
+| Concept | Purpose | Breakdown mapping |
+|---|---|---|
+| `trace(name, metadata)` | Top-level span for a full agent run | One trace per invocation, metadata: `task_id`, `source_checkpoint` |
+| `span(name)` | Sub-span for a step or tool call | One span per Step. Tool calls auto-traced. |
+| Receipt linkage | Immutable proof of operation | Receipts reference trace spans via `receipt_id` |
+
+### Tool Error Convention
+
+| Property | Options | Breakdown default |
+|---|---|---|
+| `failure_error_function` | Custom function returning error string to model | `"Error: {tool_name} failed — {reason}. Agent state: {blocked\|failed}."` |
+| `timeout_behavior` | `"error_as_result"` (model sees timeout) or `"raise_exception"` (run stops) | `error_as_result` for recoverable (web_fetch, sql_query). `raise_exception` for critical (apply_file_action, persist_mutation). |
+
+### Streaming Event Types (OpenAI Agents SDK)
+
+Three event types emitted during `Runner.run_streamed()`:
+
+| Event type | Payload | Use |
+|---|---|---|
+| `raw_response_event` | `event.data` = Responses API event (e.g. `ResponseTextDeltaEvent`). Access token: `event.data.delta` | Stream partial tokens to user |
+| `run_item_stream_event` | `event.item.type` + `event.name` (see below) | Detect tool start/complete, messages |
+| `agent_updated_stream_event` | `event.new_agent.name` | Detect handoff to new agent |
+
+**`run_item_stream_event` names** (fixed vocabulary):
+
+| `event.name` | Meaning |
+|---|---|
+| `tool_called` | Tool call generated (start) |
+| `tool_output` | Tool call result (complete) |
+| `tool_search_called` | Tool search invoked |
+| `tool_search_output_created` | Tool search result ready |
+| `message_output_created` | Text message output |
+| `handoff_requested` | Handoff initiated — NOT also emitted as `tool_called` |
+| `handoff_occured` | Handoff completed (note: intentionally misspelled in SDK) |
+| `reasoning_item_created` | Reasoning block |
+| `mcp_approval_requested` | MCP tool needs approval |
+
+**`event.item.type` values:** `tool_call_item`, `tool_call_output_item`, `message_output_item`
+
+**Tool call detection:**
+- Start: `event.name == "tool_called"` and `event.item.type == "tool_call_item"`
+- Complete: `event.name == "tool_output"` and `event.item.type == "tool_call_output_item"` → `event.item.output`
+
+**Interruptions/approvals in stream:**
+```
+# After consuming stream, check for pending approvals:
+if result.interruptions:
+    state = result.to_state()
+    for interruption in result.interruptions:
+        state.approve(interruption)
+    result = Runner.run_streamed(agent, state)
+```
+
+**Cancel/early exit:** `result.cancel(mode="after_turn")` lets current turn finish before stopping. Always call `result.cancel()` + `await events.aclose()` in `finally` block when breaking early.
+
+### Function Tool Decorator — Full Parameters
+
+```python
+@tool(
+    name_override="fetch_data",          # rename tool (default: function name)
+    defer_loading=True,                   # hide until ToolSearchTool loads it
+    timeout=2.0,                          # seconds (async only)
+    timeout_behavior="error_as_result",   # or "raise_exception"
+    failure_error_function=my_fn,         # None = re-raise as ModelBehaviorError/UserError
+    strict_mode=False,                    # required for **kwargs tools
+    allowed_callers=["programmatic"],     # or ["direct","programmatic"]
+    use_docstring_info=True,              # False = skip docstring parsing
+)
+```
+
+**`strict_mode=False`** required when tool uses `**kwargs`. Values arrive nested under the parameter name: `**scores: int` receives `{"scores": {"exam": 90}}`.
+
+**`custom_output_extractor`** for nested agent-as-tool:
+```
+async def extract_json(run_result: RunResult) -> str:
+    for item in reversed(run_result.new_items):
+        if isinstance(item, ToolCallOutputItem) and item.output.strip().startswith("{"):
+            return item.output.strip()
+    return "{}"
+
+nested_tool = sub_agent.as_tool(tool_name="get_data", custom_output_extractor=extract_json)
+```
+
+**`input_builder` + `parameters`** for structured nested agent input:
+```
+translator_tool = translator_agent.as_tool(
+    parameters=TranslationInput,     # Pydantic model constrains what model must pass
+    include_input_schema=True,       # injects full JSON Schema into nested run input
+    input_builder=...,               # fully custom args → input mapping (overrides both above)
+)
+```
+Default schema without `parameters`: `{"input": "..."}` (single string field).
+
+**Tool return types** (beyond plain `str`):
+- `ToolOutputImage` / `ToolOutputImageDict` — image content
+- `ToolOutputFileContent` / `ToolOutputFileContentDict` — file content
+- `ToolOutputText` / `ToolOutputTextDict` — text with metadata
+- Pydantic model (programmatic callers only — schema-validated return)
+
+### Retrieval (Vector Store Search)
+
+For agents that need semantic search over documents (e.g. Researcher querying a fact corpus):
+
+```python
+results = client.vector_stores.search(
+    vector_store_id="vs_123",
+    query="natural language query",
+    max_num_results=10,          # up to 50
+    rewrite_query=True,          # let API rewrite query for better recall
+    filters={                    # attribute filters (eq/ne/gt/gte/lt/lte/in/nin, and/or)
+        "type": "eq", "key": "region", "value": "US"
+    },
+    ranking_options={
+        "ranker": "auto",
+        "score_threshold": 0.7,
+        "hybrid_search": {"embedding_weight": 0.7, "text_weight": 0.3}
+    }
+)
+```
+
+Return schema per result item: `{file_id, filename, score, attributes, content: [{type: "text", text: "..."}]}`
+
+Chunking on ingest: `max_chunk_size_tokens` (100–4096), `chunk_overlap_tokens` (≤ max/2).
+
+**Breakdown use:** Researcher's `registry_lookup` and `web_fetch` are live tools; vector store search is an alternative for pre-indexed corpora (spec docs, internal wikis). Not a replacement for live search.
+
 ---
 
 ## Flow Types (unchanged from confirmed paste)
