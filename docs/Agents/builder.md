@@ -269,6 +269,8 @@ Builder is **zero model calls**. It applies authorized file mutations using `app
 
 **Memory:** Not applicable — Builder has no cross-session state. Each run is authorized, executed, and recorded in one pass.
 
+**allowed_tools:** Not applicable — Builder uses no SDK and no model tools. Pure Python.
+
 **Recommendation:** Builder MUST NOT use any model SDK. It is a deterministic file-mutation executor. The architecture doc (Section 9.7) explicitly states Builder does not generate code. Using direct Python (pathlib, hashlib, sqlite3) enforces this structurally.
 
 ## Forbidden

@@ -221,6 +221,8 @@ Planner is **model-heavy, tool-light**. Its work is writing requirements, decisi
 
 **Memory:** Use `memory_20250818` to track package progress across sessions. Record which sections are complete, which gap scans passed, and current revision. Pattern: progress log + feature checklist (from Anthropic's multi-session development pattern).
 
+**allowed_tools:** `["Read"]` — reads facts and package state, no search.
+
 **Recommendation:** Keep on direct OpenAI-compatible calls. The gap-scan loop is a Python while loop, not a framework graph.
 
 ## Forbidden

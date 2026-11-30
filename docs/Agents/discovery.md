@@ -272,6 +272,8 @@ Discovery is **tool-heavy, model-light**. Its work is `scan_repo`, `build_repo_i
 
 **Memory:** Use `memory_20250818` to cache `FilesystemIndex` across sessions. On re-run, `view /memories/filesystem_index_{checkpoint}.json` before rescanning. Invalidate when Source Checkpoint changes.
 
+**allowed_tools:** `["Read", "Glob"]` — file scanning and reading, no web access.
+
 **Recommendation:** Keep Discovery on direct OpenAI-compatible calls with Pydantic validation. No framework wrapper needed.
 
 ## Forbidden

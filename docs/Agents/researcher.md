@@ -325,6 +325,8 @@ Researcher is **tool-heavy, multi-turn, adaptive**. It calls `web_fetch`, `regis
 
 **PTC detail:** Programmatic Tool Calling (`code_execution_20260120`) lets Researcher fan out `web_fetch` + `registry_lookup` + `installed_version` in one code block instead of N model round trips. Conditional: PTC containers retain data up to 30 days (not ZDR-eligible). Use only when qualified per Section 8.6.
 
+**allowed_tools:** `["WebSearch", "Read", "Glob"]` — full multimodal research (vision + search + files).
+
 **Recommendation:** Keep on direct OpenAI-compatible calls. The adaptive research loop is application-managed Python. PTC only if qualified per Section 8.6 of the architecture.
 
 ## Forbidden

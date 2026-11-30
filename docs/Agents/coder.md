@@ -175,6 +175,8 @@ Coder is **one model call, one tool call**. It receives a task, writes code, cal
 
 **Buffer:** Set `ClaudeAgentOptions.max_buffer_size = 10 * 1024 * 1024` (10MB) for large file outputs. Default 1MB causes `Failed to decode JSON` on files > ~750KB.
 
+**allowed_tools:** `["Read"]` — reads task inputs (Read is always-allowed by default).
+
 **Recommendation:** Keep on direct OpenAI-compatible calls. If using Anthropic and files are large, enable `eager_input_streaming` on the `store_code_file` tool definition (provider config, not code change).
 
 ## Forbidden

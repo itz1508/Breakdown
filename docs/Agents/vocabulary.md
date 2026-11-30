@@ -16,6 +16,7 @@ No term may be invented unless the SDK has no equivalent and the concept does no
 | Prefer SDK/market terms before coining new ones | `Model Step` (invented) | `llm_step` (tool name in use) |
 | snake_case for tools and operations | `scan_repo`, `sql_query`, `path_allowed`, `persist_fact`, `validate_schema` | unchanged |
 | PascalCase for artifact kinds | `FilesystemIndex`, `FileTree`, `CodeFile` | unchanged |
+| Name from the action's result, not the mechanism | `export_query`, `run_registered_review` | `export_findings`, `run_review` |
 
 ---
 
@@ -178,6 +179,29 @@ These terms match SDK/market practice or are unambiguous. Do not rename them.
 |---|---|---|
 | `defer_loading` | `boolean` on tool definition | Tool loads only when discovered via tool search. Keep 3–5 frequent tools non-deferred. |
 | `eager_input_streaming` | Anthropic per-tool config | Stream large tool inputs before complete. Useful for Coder's `store_code_file`. |
+| `max_buffer_size` | `int` (bytes) on `ClaudeAgentOptions` | Default 1MB. Set 10MB for multimodal/large outputs. Images are base64 (~35% size increase). |
+
+### Tool Combinations (`allowed_tools` patterns)
+
+SDK tools are always combined — no agent uses a single tool in isolation.
+
+| Pattern | `allowed_tools` | Use case |
+|---|---|---|
+| Text research | `["WebSearch"]` | Researcher — text-only external search |
+| Multimodal research | `["WebSearch", "Read"]` | Researcher — analyze images/PDFs then search to validate |
+| File analysis | `["Read", "Glob"]` | Discovery — scan repo, read files |
+| Full research | `["WebSearch", "Read", "Glob"]` | Researcher — autonomous multimodal research with file access |
+| Code generation | `["Read"]` | Coder — read task inputs (Read is always-allowed by default) |
+
+### Async Patterns
+
+The SDK is fully async. All agent interactions use `async for` streaming.
+
+| Pattern | API | When |
+|---|---|---|
+| Stateless stream | `async for msg in query(prompt, options)` | Single-turn: Coder, Discovery, Auditor |
+| Stateful stream | `async with ClaudeSDKClient(options) as client` | Multi-turn: Researcher, Planner, Middleware |
+| Multi-turn | `await client.query()` + `async for msg in client.receive_response()` | Follow-up queries within a session |
 
 ### Session Architecture (Claude Agent SDK)
 

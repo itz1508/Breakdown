@@ -247,6 +247,8 @@ Auditor is **tool-heavy, model-light, read-only**. It reruns SQL reviews, checks
 
 **Adversarial fork:** Use `fork_session(session_id, up_to_message_id)` to branch a session for seeded-defect evaluation — Auditor reviews the forked package independently, ensuring no context leakage from the original.
 
+**allowed_tools:** `["Read", "Glob"]` — read-only file and DB access.
+
 **Recommendation:** Keep on direct OpenAI-compatible calls. Auditor's independence is enforced by `extra='forbid'` on the input model and read-only DB connections — this is Pydantic + sqlite3, not a framework concern.
 
 ## Forbidden

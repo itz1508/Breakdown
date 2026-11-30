@@ -691,6 +691,8 @@ Middleware is **zero model calls by default** (`background_host` flow). Model ju
 
 **Multi-store pattern:** Per-task review state (read_write) + shared policy catalog (read_only) — matches the Managed Agents multi-store architecture.
 
+**allowed_tools:** `["Read"]` for deterministic policies; `["Read", "WebSearch"]` conditional for judgment policies that need external validation.
+
 **Recommendation:** Keep Middleware as direct Python for deterministic policies (`background_host`). Use OpenAI-compatible `llm_step` only for the few policies that need model judgment. Do not confuse Breakdown Middleware with Strands Middleware — they are separate layers.
 
 ## Forbidden
