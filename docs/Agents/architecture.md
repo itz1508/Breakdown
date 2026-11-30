@@ -28,13 +28,13 @@ See [vocabulary.md](vocabulary.md) § Flow Types for the normative definition.
                       └──────┬──────┘    │       │              │            │               │
                              │           │       ▼              ▼            ▼               │
                      FilesystemIndex     │  SearchResults   FileTree     CodeFile            │
-                     IntentSummary       │                 BuildManifest                     │
+                                         │                 BuildManifest                     │
                              │           │                      │                            │
                              │           │          ┌───────────┴───────────┐                │
                              ▼           │          ▼                       ▼                │
                         Middleware ◄─────│──── Middleware ◄──────── Middleware                │
-                     (filesystem_review  │  (file_tree_review      (code_file_review         │
-                      intent_review)     │   package_gap_review)    build_manifest_review)   │
+                     (filesystem_review) │  (file_tree_review      (code_file_review         │
+                                         │   package_gap_review)    build_manifest_review)   │
                              │           │          │                       │                │
                              │           │          ▼                       │                │
                              │           │       Auditor ◄─────────────────┘                 │
@@ -75,7 +75,7 @@ See [vocabulary.md](vocabulary.md) § Flow Types for the normative definition.
 
 | Stage | Agent | Produces | Consumed by | Review Policy |
 |---|---|---|---|---|
-| 1 | Discovery | `FilesystemIndex`, `IntentSummary` | Researcher, Planner | `filesystem_review`, `intent_review` |
+| 1 | Discovery | `FilesystemIndex` | Researcher, Planner | `filesystem_review` |
 | 2 | Researcher | `SearchResults` | Planner | `search_results_review` |
 | 3a | Planner (Manifest Generator) | `FileTree`, `BuildManifest` | Coder, Auditor, Builder | `file_tree_review`, `build_manifest_review` |
 | 3b | Planner | Implementation Package | Auditor, Middleware | `package_gap_review` |
@@ -161,7 +161,7 @@ breakdown/
 ├── shared/
 │   ├── schemas.py           # Pydantic contracts: FilesystemIndex, SearchResults,
 │   │                        #   FileTree, BuildManifest, CodeFile, MutationResult,
-│   │                        #   AuditFindings, IntentSummary, FinalReviewResult,
+│   │                        #   AuditFindings, FinalReviewResult,
 │   │                        #   FactRow, FactRecord, Receipt, ValidationResult,
 │   │                        #   QueryResult, ReviewExecution, ReviewJudgment,
 │   │                        #   HandoffDecision, Objection, FileAction, PathResult
@@ -368,7 +368,7 @@ The Implementation Package has 28 sections. Sections 0, 25, and 27 are control-p
 |---|---|---|---|
 | 0 | Package Control | Application | Render-only references; excluded from digest |
 | 1 | Original User Request | Application | Immutable, unchanged |
-| 2 | User Intent | Intake Summary / Discovery | Reference `ReviewedIntent`; do not rewrite the prompt |
+| 2 | User Intent | Discovery | Reference `ReviewedIntent`; do not rewrite the prompt |
 | 3 | Repository Baseline | Discovery | Repository and Source Checkpoint FACTs from `FilesystemIndex` |
 | 4 | Current System and Request Flow | Discovery | Existing behavior only; Planner owns proposed behavior |
 | 5 | Data and Contract Flow | Discovery / Planner | Separate current contracts from proposed changes |

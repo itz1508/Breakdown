@@ -97,13 +97,12 @@ These terms match SDK/market practice or are unambiguous. Do not rename them.
 | `PTC` | Anthropic provider term — keep as-is, mark as transport config |
 | `eager_input_streaming` | Anthropic per-tool config key — keep exactly |
 | `Strands Middleware` | AWS Strands SDK term — keep exactly |
-| `IntentSummary`, `ReviewedIntent` | Specific, unambiguous |
+| `ReviewedIntent` | Specific, unambiguous |
 | `no_repository` | Simple literal record |
 | `CodeFile` | Replaces `GeneratedCodeFile` — "Generated" is obvious from Coder context |
 | `Repository Index` / `repo_index.db` | Discovery's searchable file/symbol metadata — literal DB name |
 | `Repository Context` | Application-supplied repo identity and Source Checkpoint |
 | `Manifest Generator` | Spec component — produces `FileTree` and `BuildManifest` |
-| `Intake Summary` | Spec component — produces `IntentSummary` |
 | `Middleware` / `Breakdown Review Middleware` | Spec component — review lane between stages. Use `Middleware` in prose, full name in schemas |
 | `Review Engine` | Spec component — executes registered Review Policies |
 | `Agent Definition` | Static declaration of agent purpose, operations, tools, contracts |
@@ -124,7 +123,6 @@ These terms match SDK/market practice or are unambiguous. Do not rename them.
 | `CodeFile` | Coder | `GeneratedCodeFile` |
 | `MutationResult` | Builder | *(unchanged)* |
 | `AuditFindings` | Auditor | *(unchanged)* |
-| `IntentSummary` | Intake Summary | *(unchanged)* |
 | `FinalReviewResult` | Final Review | *(unchanged)* |
 
 ---
@@ -133,7 +131,6 @@ These terms match SDK/market practice or are unambiguous. Do not rename them.
 
 | Policy name | Artifact it reviews | Replaces |
 |---|---|---|
-| `intent_review` | `IntentSummary` | *(unchanged)* |
 | `filesystem_review` | `FilesystemIndex` | `repository_evidence_map_review` |
 | `research_scope_review` | Research Scope Decision | *(unchanged)* |
 | `search_results_review` | `SearchResults` | `external_research_map_review` |
