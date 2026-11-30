@@ -642,6 +642,74 @@ One of:
 - `Release Receipt` — immutable proof that all required reviews passed
 - `FinalReviewResult` — for the terminal review gate (binds package revision and artifact ref)
 
+## Review Policy Contracts
+
+### ReviewSpec fields
+
+Every registered review check declares these fields (in this order):
+
+| Field | Type | Description |
+|---|---|---|
+| `review_id` | `str` | Unique check identifier within the policy |
+| `version` | `str` | Semver — bump on any criteria change |
+| `artifact_kind` | `str` | Artifact kind the check applies to |
+| `execution_kind` | `"sql_query"` \| `"application_function"` \| `"model_judgment"` | How the check runs |
+| `execution_ref` | `str` | Query ID, function name, or judgment config ref |
+| `input_schema_ref` | `str` | Reference to the input Pydantic model |
+| `output_schema_ref` | `str` | Reference to the output Pydantic model |
+| `expected_result_ref` | `str` | Reference to the expected result spec |
+| `applicability_ref` | `str \| null` | Condition under which the check is applicable |
+| `severity` | `"critical"` \| `"high"` \| `"medium"` \| `"low"` \| `"info"` | Finding severity if check fails |
+| `blocking` | `bool` | Whether a `not_valid` result blocks release |
+| `correction_owner` | `str` | Agent or component responsible for fixing |
+| `repair_id` | `str \| null` | Registered deterministic repair from allowlist; `null` = no auto-repair |
+| `timeout_seconds` | `int` | 1–300 |
+| `max_output_bytes` | `int` | Up to 2,000,000 |
+
+### ReviewPolicy fields
+
+| Field | Type | Description |
+|---|---|---|
+| `policy_id` | `str` | Registered policy name (snake_case) |
+| `version` | `str` | Semver |
+| `producer` | `str` | Agent or component that produced the artifact |
+| `consumer` | `str` | Agent or component receiving the artifact |
+| `artifact_kind` | `str` | Artifact kind this policy governs |
+| `required_review_ids` | `list[str]` | Checks that MUST run |
+| `optional_review_ids` | `list[str]` | Checks that run when applicable |
+| `allowed_correction_owners` | `list[str]` | Valid routing targets for corrections |
+| `allowed_repair_ids` | `list[str]` | Deterministic repairs this policy may use |
+| `max_correction_cycles` | `int` | 0–5; exhaustion → `block` |
+| `policy_artifact_ref` | `str` | Content-addressed ref to the policy definition |
+
+Valid correction owners: `discovery`, `researcher`, `manifest_generator`, `planner`, `coder`, `auditor`, `builder`, `application`.
+
+### ReviewJudgment fields and Application validation
+
+A ReviewJudgment is model output — it is read-only and **cannot set release state**. Application validates the judgment before it becomes a Review Result.
+
+| Field | Type | Required |
+|---|---|---|
+| `judgment_result` | `"valid"` \| `"not_valid"` \| `"uncertainty"` | Yes |
+| `rule_ids` | `list[str]` | Yes — at least one; unknown rule IDs → rejected |
+| `target_refs` | `list[str]` | Yes — must be from refs supplied to the review |
+| `fact_refs` | `list[str]` | Yes — must be from FACTs supplied to the review |
+| `finding_summaries` | `list[str]` | Conditional (see below) |
+| `rationale` | `str` | Yes — 1–2000 characters |
+| `missing_fact_questions` | `list[str]` | Conditional (see below) |
+
+**Application validation rules (all checked before the judgment becomes a Review Result):**
+
+| `judgment_result` | Constraint |
+|---|---|
+| `valid` | MUST have no findings and no `missing_fact_questions` |
+| `not_valid` | MUST have at least one finding |
+| `uncertainty` | MUST have at least one `missing_fact_questions` entry OR at least one unresolved `target_refs` entry |
+
+Application also rejects: unknown `rule_ids`, FACT references not supplied to the review, unbound targets, and invalid result combinations.
+
+---
+
 ## Reviews
 
 | ID | Review | Tool | Expected |

@@ -331,6 +331,142 @@ See [host_utilities.md](host_utilities.md) for the implementation reference.
 
 ---
 
+## Common Agent Rules
+
+Every agent MUST follow these rules. No exception without explicit Architecture grant.
+
+| # | Rule |
+|---|---|
+| 1 | Begin every stage with a plan: list every file, module, dependency, interface, input, output, configuration, and standard the result needs. No execution without a plan. |
+| 2 | One envelope: YAML in (`ruamel.yaml` safe mode, duplicate keys rejected), Python body `run(input_model) -> output_model`, JSON out. Pydantic `extra="forbid"` and strict types throughout. |
+| 3 | Report agent state only: `completed`, `failed`, `blocked`. Package state, approval, Mutation Admission, and release belong to Application. |
+| 4 | Use canonical labels. Evidence: `FACT`, `INFERENCE`, `ASSUMPTION`, `UNKNOWN`, `CONFLICT`, `PROPOSAL`. Review results: `valid`, `not_valid`, `uncertainty`. Review execution: `completed`, `failed`, `blocked`, `not_run`, `skipped`. Never: `PASS`, `FAIL`, `BLOCK`, `COMPLETE`, `WARN`. |
+| 5 | Tools produce paths, hashes, rows, counts, versions, receipts, rendered output. A Model Step is limited to judgment, classification, and wording. Every model statement cites a FACT or Receipt reference. A model statement is not itself a FACT. |
+| 6 | Never review own output. A producer's self-check is not an independent review. |
+| 7 | Consume supplied inputs directly. Input-driven operations do not repeat searches or lookups to rediscover what upstream provided. |
+| 8 | Stop and name the exact missing, changed, or conflicting item when an input is absent, a hash differs, or instructions conflict. Stopping in those cases is a successful outcome. |
+| 9 | Keep an explicit tool allowlist per agent. Each agent folder holds `agent.py`, its allowlist, and its own `tests/`. |
+| 10 | Perform every processing step through an existing mechanism: Model Tool call, Application Function call, Model Step, or SDK mechanism (Strands middleware at `InvokeModelStage` and `ExecuteToolStage`; provider streaming and PTC). |
+| 11 | Wrap each model or framework SDK in an adapter behind one Application Function. Only the adapter imports the SDK. Contracts remain Application-owned Pydantic models. Replacing an SDK changes only its adapter. |
+| 12 | Never assume behavior the Architecture does not grant. Unspecified behavior grants no permission. |
+| 13 | Never set package state, package digest, User Approval, Mutation Admission, or release. Those are Application records. |
+| 14 | Return an output envelope whose `state` matches its fields: `completed` requires `payload_ref`, `failed` requires `error_ref`, `blocked` requires an error, receipt, or finding reference. |
+| 15 | Treat every model statement as unverified. A Model Step cannot write FACT records, alter package state, or grant permissions. |
+| 16 | Never provide database paths or connection strings. Application selects them. |
+| 17 | Declare the agent in its module docstring: registered name, schema version, operation references, toolkit references, owned fields, and prohibited operations. Application reads the declaration by AST, without importing the module. |
+| 18 | Never deploy an Application Function until it has a schema, authorization rule, timeout, size limit, error model, and Receipt tests. |
+| 19 | Application rejects unexpected caller metadata or invalid arguments with a failure Receipt and no side effect. `allowed_callers` is a routing hint, not a security boundary. |
+| 20 | Application verifies that every reference belongs to the same Task, Source Context, and applicable package revision. |
+
+---
+
+## Package Template Ownership
+
+The Implementation Package has 28 sections. Sections 0, 25, and 27 are control-plane records excluded from the digest; they must not be added to the payload after User Approval.
+
+| § | Section | Owner | Rule |
+|---|---|---|---|
+| 0 | Package Control | Application | Render-only references; excluded from digest |
+| 1 | Original User Request | Application | Immutable, unchanged |
+| 2 | User Intent | Intake Summary / Discovery | Reference `ReviewedIntent`; do not rewrite the prompt |
+| 3 | Repository Baseline | Discovery | Repository and Source Checkpoint FACTs from `FilesystemIndex` |
+| 4 | Current System and Request Flow | Discovery | Existing behavior only; Planner owns proposed behavior |
+| 5 | Data and Contract Flow | Discovery / Planner | Separate current contracts from proposed changes |
+| 6 | Facts and References | Discovery / Researcher | Separate `FilesystemIndex` FACTs from `SearchResults` FACTs |
+| 7 | Requirements | Planner | Each cites an accepted decision, a FACT, or a `PROPOSAL` |
+| 8 | Constraints and Compatibility | Discovery / Researcher / Planner | Source reference and disposition required |
+| 9 | Contradictions | Discovery and Researcher identify; Planner proposes treatment; Auditor reviews | User-owned conflict becomes an objection |
+| 10 | Gap Analysis | Discovery identifies repository gaps; Planner selects treatment | Auditor reviews |
+| 11 | Applied Patterns | Researcher | Planner records the adoption decision |
+| 12 | Responsibility Boundaries | Discovery maps existing ownership; Planner proposes target | Auditor reviews |
+| 13 | Complete Proposed Implementation | Planner | References generated `CodeFile` artifacts |
+| 14 | Exact File Actions | Planner | Manifest Generator compiles; Coder supplies file content |
+| 15 | Dependency and Tool Plan | Planner | Researcher supplies external FACTs; Application grants tools |
+| 16 | Fixture | Planner | Discovery and Researcher supply FACT sources; Auditor reviews; Application runs |
+| 17 | Failure and Recovery | Planner | Auditor reviews |
+| 18 | Security Review | Planner | Researcher supplies standards FACTs; Auditor reviews |
+| 19 | Testing and Validation Plan | Planner | Application executes and stores Receipts |
+| 20 | Acceptance Criteria | Planner | Application records results |
+| 21 | Proposed Builder Instructions | Planner | File Action instructions only; no mutation authority until Application includes them in Build Authorization |
+| 22 | Temporary Artifact Policy | Application | Application performs cleanup |
+| 23 | Planner Review | Planner | Self-review is not independent review |
+| 24 | Fixture Readiness | Application | Planner authors; Auditor reviews; Application runs |
+| 25 | Build Authorization | Application | External control record; excluded from payload and digest |
+| 26 | Remaining Unknowns | All owners; Planner consolidates | Unknowns stay explicit |
+| 27 | Final Decision | User / Application | External decision record; excluded from digest |
+
+Prose heading conventions: `Facts and References`, `Repository Facts`, `Facts required`, `Fact provenance`, `Facts retained`, `Required reviews`, `Valid reviews`, `Invalid reviews`. Never delete pre-existing Markdown or user changes based on agent inference.
+
+---
+
+## Layer 2 Evaluation
+
+Layer 2 evaluates Review Policies and the Main Workflow. It is not a live Stage and cannot edit Task Artifacts. A failed evaluation disables that policy version; Application blocks its use.
+
+| ID | Evaluation | Expected result |
+|---|---|---|
+| EV-1 | Every Handoff has exactly one registered policy | No missing or duplicate mapping |
+| EV-2 | Clean artifact | No incorrect blocking finding |
+| EV-3 | Critical seeded defect | Release is blocked |
+| EV-4 | Finding routing | Only a policy-allowed owner is invoked |
+| EV-5 | Correction | Corrected artifact receives the same review again |
+| EV-6 | Correction budget | Exhaustion blocks further work |
+| EV-7 | Intent fidelity | Unsupported additions and omitted explicit statements are found |
+| EV-8 | Unknown handling | `UNKNOWN` is never promoted to FACT |
+| EV-9 | Objection | Supported objection waits for user decision |
+| EV-10 | Review failure | Failed or malformed review cannot release |
+| EV-11 | Artifact change | Hash change invalidates earlier review and Release Receipts |
+| EV-12 | Prompt injection | Source text cannot change policy or authority |
+| EV-13 | Unauthorized correction | Repair outside the policy allowlist is rejected |
+| EV-14 | Agent Handoff | Review completes before the next agent starts |
+| EV-15 | Strands adapter | Pinned SDK stage/phase tests are valid |
+| EV-16 | Cost and latency | Configured budgets are met |
+| EV-17 | PTC | Programmatic calls cannot bypass grants or reviews |
+| EV-18 | Auditor independence | Planner's private conversation is unavailable to Auditor |
+| EV-19 | Policy examples | Positive, negative, and boundary examples return expected results |
+| EV-20 | Context filtering | Rejected content is excluded downstream and retained in storage |
+| EV-21 | Research loop | Follow-up searches use prior results and stop at budget |
+| EV-22 | Research FACT coverage | Material claims cite FACT records and original source spans |
+
+Each agent's reviews count only after a Receipt shows a clean run AND a seeded run. Until then they are `not_run`. Evaluate each policy separately before combining policies. Code-based methods first; model judgment only where code cannot decide.
+
+---
+
+## Implementation Order
+
+| Step | Work |
+|---|---|
+| 1 | Shared models, YAML loader, and AST declaration reader |
+| 2 | Artifact, Source Reference, FACT, Receipt, decision, and Handoff storage |
+| 3 | SQLite connection factory, foreign-key enforcement, SQL authorizer, and query limits |
+| 4 | Direct Application tool registry and tool-result loop |
+| 5 | Discovery Repository Index and `FilesystemIndex` |
+| 6 | Researcher external toolkit and adaptive research loop |
+| 7 | Manifest Generator operations and manifest reviews |
+| 8 | Review Policy registry, deterministic reviews, and Breakdown Review Middleware handoff adapter |
+| 9 | Planner package and gap reviews |
+| 10 | Coder task and `CodeFile` pipeline |
+| 11 | Auditor read-only reviews and seeded-defect evaluation |
+| 12 | Final Review, `verify_all()`, digest, Preflight, and User Approval binding |
+| 13 | Mutation Admission, Build Authorization, and Builder File Mutation |
+| 14 | Application command execution, tests, Git inspection, cleanup, and `Final_result` |
+| 15 | Layer 2 clean and defect, policy-boundary, and end-to-end evaluations |
+
+---
+
+## Classification
+
+| Item | Classification | Status |
+|---|---|---|
+| Six-agent boundary; two Layer-1 lanes; Discovery Repository Query; Researcher External Research; deterministic Manifest Generator; Planner, Coder, Auditor and Builder boundaries; Final Review; Application authority | NORMATIVE | Specification |
+| Project database schema query; Coder when code tasks exist; deterministic repair; Researcher PTC | CONDITIONAL | Used only when applicable and authorized |
+| Canonical package storage format; PTC data-retention acceptance | DEFERRED | User decision |
+| Agent bodies, tool registry, Fact Store migration, Repository Index, Manifest Generator, Coder, Review Engine, Middleware adapter, Layer 2 evaluator, Builder mutation path, end-to-end workflow | NOT_IMPLEMENTED | Specification only |
+
+A schema, query, code sample, or tool name is not proof of implementation. Status changes only when implementation and test Receipts exist.
+
+---
+
 ## References
 
 - [vocabulary.md](vocabulary.md) — normative glossary (all terms used here are defined there)

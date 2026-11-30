@@ -663,6 +663,40 @@ Return multiple related metrics in one call. Use as the starting point for any i
 )
 ```
 
+### Model Step Template
+
+Every Model Step receives YAML rendered from this skeleton. Only the bracketed fields change between agents.
+
+```yaml
+agent: "{{agent}}"
+one_sentence_job: "{{judgment, classification or wording only}}"
+authority_order: [physical_source, accepted_user_decisions, package_revision, external_references, examples]
+inputs:
+  task_id: "{{task_id}}"
+  package_revision: "{{revision_or_null}}"
+  rows: "tool-returned rows as JSON; never pasted artifact text"
+owned_fields: ["{{field}}"]
+procedure: ["{{step}}"]
+fact_rules:
+  - every statement cites a fact_id or receipt_id from the rows above
+  - unsupported material is labelled ASSUMPTION
+  - new ideas are labelled PROPOSAL; disagreements are labelled CONFLICT
+  - status words are limited to valid, not_valid, uncertainty, completed, failed, blocked, not_run, skipped
+output_schema: "{{pydantic_model}}"
+stop_conditions: ["{{stop}}"]
+objection_rule: "An objection has exactly one support type and awaits the user. Never resolve one."
+forbidden: ["{{forbidden_action}}"]
+self_review: "Self-review is not independent review. Do not report it as one."
+example: "{{one good and one bad, labelled as a test example, not a requirement}}"
+```
+
+**Why this structure:**
+- `authority_order` settles conflicts by rule — physical source always beats model opinion
+- `rows` come from tool calls, not pasted artifact text — prevents prompt staleness
+- `owned_fields` are named explicitly — model cannot write what a tool derives
+- `stop_conditions` are listed — models continue past missing input unless stopping is named as success
+- `example` label prevents examples from becoming requirements
+
 **Two-phase investigation pattern** (authorization boundary):
 When a tool can both read and write, structure the workflow explicitly in the system prompt:
 ```
