@@ -1,0 +1,152 @@
+# Breakdown Vocabulary — Corrected
+
+Status: Normative. All agent frameworks, schemas, policies, and code MUST use these names.
+No term may be invented unless the SDK has no equivalent and the concept does not exist in practice.
+
+---
+
+## Correction Rules (applied throughout)
+
+| Rule | Wrong | Right |
+|---|---|---|
+| Use "fact", not "evidence" | `evidence`, `EvidenceMap`, `EvidenceRequest` | `fact`, `FilesystemIndex`, `fact_request` |
+| Use "review", not "check" | `check`, `checks`, `CheckResult` | `review`, `reviews`, `review_result` |
+| Name from what it IS, not what it represents | `RepositoryEvidenceMap`, `ExternalResearchMap` | `FilesystemIndex`, `research_facts` |
+| No invented compound nouns | `InternalScaffoldingMap`, `ProjectStructureManifest` | rejected / `StructureManifest` |
+| Prefer SDK/market terms before coining new ones | `Model Step` (invented) | `llm_step` (tool name in use) |
+| snake_case for tools and operations | `scan_repo`, `sql_read`, `path_allowed` | unchanged |
+| PascalCase for artifact kinds | `FilesystemIndex`, `StructureManifest`, `CodeFile` | unchanged |
+
+---
+
+## Rejected Terms and Replacements
+
+| Old term | Verdict | Replacement | Reason |
+|---|---|---|---|
+| `RepositoryEvidenceMap` | **Rejected** | `FilesystemIndex` | "Evidence" is not a market term. The artifact IS the indexed filesystem. Use the tool that produces it: `build_repo_index` → `FilesystemIndex`. |
+| `Repository Evidence Map Review` | **Rejected** | `filesystem_review` | Rename follows the artifact. Already confirmed in the filesystem_review policy. |
+| `ExternalResearchMap` | **Rejected** | `research_facts` | "Map" is vague. Researcher writes fact rows to `task.db`. The artifact kind is `research_facts`. |
+| `ExternalResearchMap Review` | **Rejected** | `research_facts_review` | Follows artifact rename. |
+| `ProjectStructureManifest` | **Rejected** | `StructureManifest` | "Project" is redundant context. "Structure" + "Manifest" is sufficient and matches market usage (Webpack BuildManifest, etc.). |
+| `Project Structure Manifest Review` | **Rejected** | `structure_manifest_review` | Follows artifact rename. |
+| `GeneratedCodeFile` | **Rejected** | `CodeFile` | "Generated" is obvious from context (Coder is the producer). `CodeFile` matches market usage (similar to `SourceFile`). |
+| `GeneratedCodeFile Review` | **Rejected** | `code_file_review` | Follows artifact rename. |
+| `InternalScaffoldingMap` | **Rejected** | *(no replacement — concept removed)* | Invented term with no market equivalent. Scaffolding is a build-process word. Discovery produces `FilesystemIndex`. |
+| `Internal Scaffolding Review` | **Rejected** | `filesystem_review` (Middleware) | Was incorrectly placed inside Discovery. Reviews belong to Middleware. |
+| `source_version_date` (ref type) | **Keep** | `source_version_date` | Specific and unambiguous. |
+| `path_symbol` (ref type) | **Keep** | `path_symbol` | Standard. |
+| `query_receipt` (ref type) | **Keep** | `query_receipt` | Standard. |
+| `command_receipt` (ref type) | **Keep** | `command_receipt` | Standard. |
+
+---
+
+## Retained Terms (confirmed correct)
+
+These terms match SDK/market practice or are unambiguous. Do not rename them.
+
+| Term | Why kept |
+|---|---|
+| `Task`, `Run`, `Stage`, `Stage Attempt` | Universal across LangGraph, AutoGen, Temporal, Airflow |
+| `Agent`, `Agent State`, `Agent Operation` | Universal |
+| `Handoff`, `Handoff Decision` | Clearest multi-agent term in market literature |
+| `Receipt` | Unambiguous: immutable proof of an operation |
+| `FACT`, `INFERENCE`, `ASSUMPTION`, `UNKNOWN`, `CONFLICT`, `PROPOSAL` | All-caps status labels — same convention as HTTP verbs, SQL keywords |
+| `Fact Store` | Simple, correct |
+| `fact_request` | Simple, correct |
+| `Source Reference`, `Source Checkpoint` | Precise and unambiguous |
+| `File Action`, `File Treatment`, `File Verb` | Hierarchical and clear (`treatment` = decision, `verb` = operation) |
+| `Mutating File Action`, `Non-mutating File Action` | GraphQL "mutation" is mainstream; qualifier is necessary |
+| `Build Authorization` | Standard authorization vocabulary |
+| `BuildManifest` | Identical to Webpack/Vite/esbuild usage |
+| `StructureManifest` | *(new name, see above)* |
+| `Implementation Package`, `Package Revision` | Standard package management vocabulary |
+| `Package State` | Standard state machine vocabulary |
+| `Mutation Admission` | Precise: Application admits or rejects, separate from approval |
+| `MutationResult` | Standard |
+| `AuditFindings` | Standard audit vocabulary |
+| `Review Policy`, `ReviewSpec`, `Review Execution`, `Review Result`, `Review Judgment` | Standard review/policy vocabulary |
+| `Objection`, `Objection Resolution` | Precise: a supported conflict requiring user authority |
+| `Final Review`, `FinalReviewResult` | Clear terminal gate |
+| `User Approval` | Unambiguous |
+| `Preflight` | Aviation-derived, mainstream in deployment pipelines |
+| `verify_all()`, `Final_result` | Literal function names — do not rename |
+| `Model Tool` | Anthropic SDK term |
+| `Application Function` | Precise: not discretionary model access |
+| `llm_step` | Tool name in use — keep as snake_case |
+| `PTC` | Anthropic provider term — keep as-is, mark as transport config |
+| `eager_input_streaming` | Anthropic per-tool config key — keep exactly |
+| `Strands Middleware` | AWS Strands SDK term — keep exactly |
+| `IntentSummary`, `ReviewedIntent` | Specific, unambiguous |
+| `no_repository` | Simple literal record |
+| `CodeFile` | *(new name, see above)* |
+
+---
+
+## Artifact Kinds (PascalCase, used in `artifact_kind` field)
+
+| Artifact kind | Produced by | Replaces |
+|---|---|---|
+| `FilesystemIndex` | Discovery | `RepositoryEvidenceMap` |
+| `research_facts` | Researcher | `ExternalResearchMap` |
+| `StructureManifest` | Manifest Generator | `ProjectStructureManifest` |
+| `BuildManifest` | Manifest Generator | *(unchanged)* |
+| `CodeFile` | Coder | `GeneratedCodeFile` |
+| `MutationResult` | Builder | *(unchanged)* |
+| `AuditFindings` | Auditor | *(unchanged)* |
+| `IntentSummary` | Intake Summary | *(unchanged)* |
+| `FinalReviewResult` | Final Review | *(unchanged)* |
+
+---
+
+## Review Policy Names (snake_case, registered in Middleware)
+
+| Policy name | Artifact it reviews | Replaces |
+|---|---|---|
+| `intent_review` | `IntentSummary` | *(unchanged)* |
+| `filesystem_review` | `FilesystemIndex` | `repository_evidence_map_review` |
+| `research_scope_review` | Research Scope Decision | *(unchanged)* |
+| `research_facts_review` | `research_facts` | `external_research_map_review` |
+| `structure_manifest_review` | `StructureManifest` | `project_structure_manifest_review` |
+| `package_gap_review` | Implementation Package | *(unchanged)* |
+| `code_file_review` | `CodeFile` | `generated_code_file_review` |
+| `build_manifest_review` | `BuildManifest` | *(unchanged)* |
+| `final_review` | Complete package | *(unchanged)* |
+| `mutation_result_review` | `MutationResult` | *(unchanged)* |
+
+---
+
+## Finding Grammar (unchanged from confirmed paste)
+
+| Test | Code | Route |
+|---|---|---|
+| Claim has no backing FACT | `not_valid.unsupported_addition` | Owner corrects |
+| Agent claim disagrees with a verified FACT | `not_valid.contradicts_fact` | Owner corrects |
+| Outside the approved request | `not_valid.out_of_scope` | Owner corrects |
+| Required fact is absent | `uncertainty.missing_fact` | Fact Request |
+| One source supports several valid readings | `uncertainty.text_ambiguity` | Clarification → new revision |
+| Repo structure leaves target or scope unclear | `uncertainty.context_ambiguity` | Inspect further → clarify if still open |
+| Two real sources or requirements disagree | `uncertainty.conflict` | Clarification → new revision |
+| Recorded identity differs from sealed/approved value | `integrity_error.*` | Block — binary pass or fail |
+
+---
+
+## Flow Types (unchanged from confirmed paste)
+
+| Flow | Rule |
+|---|---|
+| `background_host` | Deterministic Host work, zero model calls. Host rejects any model call or judgment review. |
+| `main_workflow` | Agent contract plus gate. |
+
+---
+
+## State Values (unchanged)
+
+| Field | Values |
+|---|---|
+| Agent state | `completed`, `failed`, `blocked` |
+| Review execution | `completed`, `failed`, `blocked`, `not_run`, `skipped` |
+| Review result | `valid`, `not_valid`, `uncertainty` |
+| Handoff decision | `release`, `return_for_correction`, `request_facts`, `await_objection_resolution`, `block` |
+| Package state | `DRAFT`, `CHALLENGE`, `OBJECTION`, `USER_APPROVED`, `USER_DECLINED`, `ADMITTED_FOR_MUTATION` |
+| Mutation admission | `pending`, `admitted`, `rejected` |
+| Operation applicability | `applicable`, `not_applicable` |
