@@ -28,6 +28,219 @@ Researcher does not query the repository, choose architecture, or claim local im
 | `validate_schema` | Application Function | Pydantic validation |
 | `llm_step` | Application Function | One bounded judgment call with Pydantic output schema |
 
+## Tool Specifications
+
+### `installed_version`
+
+- **Type:** Application Function
+- **Parameters:**
+  - `package_name` (`str`): Package identifier (e.g., `"fastapi"`, `"react"`). REQUIRED
+  - `ecosystem` (`Literal["python", "node", "rust", "go"]`): Package ecosystem. REQUIRED
+- **Returns:** `InstalledVersionResult` — `{"package": str, "version": str | None, "source_file": str, "found": bool}`
+- **Constraints:**
+  - Read-only — inspects lock files and metadata, never installs
+  - Python: reads `importlib.metadata`, `requirements.txt`, `pyproject.toml`, `Pipfile.lock`
+  - Node: reads `package.json`, `package-lock.json`, `yarn.lock`
+  - Returns `found: false` with `version: null` if not installed
+- **Errors:**
+  - `EcosystemNotSupported` — unsupported ecosystem value
+  - `PathNotFound` — repo root or manifest file missing
+- **Used in:** Step 3 (read and store fact), Review R-3 (version facts must come from this tool or `registry_lookup`)
+
+### `public_api`
+
+- **Type:** Application Function
+- **Parameters:**
+  - `package_name` (`str`): Installed package to inspect. REQUIRED
+  - `ecosystem` (`Literal["python", "node"]`): Package ecosystem. REQUIRED
+  - `filter_pattern` (`str | None`): Regex filter on symbol names. OPTIONAL
+- **Returns:** `PublicAPIResult` — `{"package": str, "version": str, "symbols": list[APISymbol]}` where `APISymbol = {"name": str, "kind": Literal["function", "class", "type", "constant", "variable"], "signature": str | None, "module": str}`
+- **Constraints:**
+  - Read-only — introspects installed package metadata and AST
+  - Python: uses `inspect` + AST on `__init__.py` and `__all__`
+  - Node: parses `exports` field in `package.json` and TypeScript declarations
+  - Maximum 500 symbols per call — use `filter_pattern` to narrow
+- **Errors:**
+  - `PackageNotInstalled` — package not found in environment
+  - `ParseError` — AST extraction failed (malformed source)
+- **Used in:** Step 3 (read API facts), Step 4 (follow leads on discovered APIs)
+
+### `registry_lookup`
+
+- **Type:** Model Tool
+- **Parameters:**
+  - `package_name` (`str`): Package identifier. REQUIRED
+  - `registry` (`Literal["pypi", "npm", "crates", "go"]`): Target registry. REQUIRED
+  - `version` (`str | None`): Specific version to query, or `null` for latest. OPTIONAL
+- **Returns:** `RegistryResult` — `{"package": str, "version": str, "registry": str, "published_date": str, "dependencies": list[str], "description": str, "license": str | None, "homepage": str | None}`
+- **Constraints:**
+  - HTTP GET to public registry API — network required
+  - Rate-limited: max 10 calls per minute per registry
+  - Response cached per `(package, version, registry)` within the task
+  - Model selects which package to look up based on research questions
+- **Errors:**
+  - `PackageNotFound` — registry returns 404
+  - `RegistryTimeout` — no response within 10 seconds
+  - `RateLimitExceeded` — too many calls to this registry
+- **Used in:** Step 2 (select source), Step 3 (store version/dependency facts), Review R-3
+
+### `web_fetch`
+
+- **Type:** Model Tool
+- **Parameters:**
+  - `url` (`str`): URL to fetch. REQUIRED
+  - `max_bytes` (`int`): Maximum response body size. OPTIONAL, default `500_000`
+  - `timeout_seconds` (`int`): Request timeout. OPTIONAL, default `15`
+- **Returns:** `WebFetchResult` — `{"url": str, "status_code": int, "content_type": str, "body": str, "truncated": bool, "fetched_at": str}`
+- **Constraints:**
+  - HTTP GET only — no POST, no authentication
+  - Respects `robots.txt` — blocked URLs return `status_code: 403`
+  - Body truncated at `max_bytes` with `truncated: true`
+  - Model selects URLs based on research questions and leads
+  - No JavaScript rendering — static HTML only
+- **Errors:**
+  - `FetchTimeout` — no response within `timeout_seconds`
+  - `ConnectionError` — DNS failure, TLS error, unreachable host
+  - `RobotsDenied` — URL blocked by `robots.txt`
+- **Used in:** Step 2 (fetch documentation), Step 3 (store facts from docs), Step 4 (follow leads)
+
+### `code_symbols`
+
+- **Type:** Application Function
+- **Parameters:**
+  - `file_path` (`str`): Absolute path to source file. REQUIRED
+  - `language` (`Literal["python", "typescript", "javascript", "rust", "go"] | None`): Override language detection. OPTIONAL
+- **Returns:** `SymbolList` — `{"file": str, "language": str, "symbols": list[Symbol]}` where `Symbol = {"name": str, "kind": Literal["function", "class", "method", "type", "import", "export", "constant"], "line": int, "signature": str | None}`
+- **Constraints:**
+  - Read-only AST parse — does not execute code
+  - File must be within the repository root (enforced by `path_allowed`)
+  - Language auto-detected from extension if not specified
+  - Maximum file size: 1MB
+- **Errors:**
+  - `ParseError` — file has syntax errors, partial results returned with `errors` field
+  - `PathEscapeError` — path resolves outside repository
+  - `UnsupportedLanguage` — language not supported for AST extraction
+- **Used in:** Step 3 (extract API symbols from local packages), Step 4 (follow leads on symbol usage)
+
+### `git_grep`
+
+- **Type:** Application Function
+- **Parameters:**
+  - `pattern` (`str`): Search pattern (regex). REQUIRED
+  - `paths` (`list[str] | None`): Restrict search to these paths. OPTIONAL
+  - `max_results` (`int`): Maximum matches returned. OPTIONAL, default `100`
+  - `case_sensitive` (`bool`): Case-sensitive matching. OPTIONAL, default `True`
+- **Returns:** `GrepResults` — `{"pattern": str, "matches": list[GrepMatch], "truncated": bool}` where `GrepMatch = {"file": str, "line": int, "text": str}`
+- **Constraints:**
+  - Runs `git grep` in subprocess — only searches tracked files
+  - Read-only — cannot modify files
+  - Results capped at `max_results`, `truncated: true` if more exist
+  - Paths must be within repository root
+- **Errors:**
+  - `InvalidPattern` — regex compilation failed
+  - `NotAGitRepo` — current directory is not a git repository
+- **Used in:** Step 3 (find usage patterns), Step 4 (follow leads in code)
+
+### `dependency_resolve`
+
+- **Type:** Application Function
+- **Parameters:**
+  - `package_name` (`str`): Root package to resolve. REQUIRED
+  - `version_spec` (`str | None`): Version constraint (e.g., `">=2.0,<3"`). OPTIONAL
+  - `ecosystem` (`Literal["python", "node"]`): Package ecosystem. REQUIRED
+- **Returns:** `DependencyTree` — `{"root": str, "version": str, "dependencies": list[DependencyNode]}` where `DependencyNode = {"name": str, "version": str, "required_by": str, "constraints": str}`
+- **Constraints:**
+  - Python: runs `pip install --dry-run --report` — does not install
+  - Node: runs `npm ls --json` or parses lock file
+  - Network required for resolution (unless fully locked)
+  - Timeout: 30 seconds
+- **Errors:**
+  - `ResolutionConflict` — dependency version conflict found (returned as data, not exception)
+  - `PackageNotFound` — root package does not exist in registry
+  - `Timeout` — resolution exceeded 30 seconds
+- **Used in:** Step 3 (verify dependency compatibility), Step 5 (record conflicts)
+
+### `persist_fact`
+
+- **Type:** Application Function
+- **Parameters:**
+  - `task_id` (`str`): Task identity. REQUIRED
+  - `claim` (`str`): The factual claim being recorded. REQUIRED
+  - `status` (`Literal["FACT", "INFERENCE", "ASSUMPTION", "UNKNOWN", "CONFLICT"]`): Fact status. REQUIRED
+  - `ref_type` (`Literal["source_version_date", "path_symbol", "query_receipt", "command_receipt"]`): Reference type. REQUIRED
+  - `ref_value` (`str`): Source reference value (URL, path:line, receipt ID). REQUIRED
+  - `agent` (`str`): Agent identity writing this fact. REQUIRED
+  - `source_text` (`str | None`): Verbatim source excerpt supporting the claim. OPTIONAL
+- **Returns:** `FactRecord` — `{"fact_id": str, "task_id": str, "status": str, "created_at": str}`
+- **Constraints:**
+  - Write — inserts one row into `facts` table in `task.db`
+  - `ref_type` must be one of the four allowed types — enforced by schema
+  - `agent` must match the calling agent identity
+  - `claim` max length: 2000 characters
+  - Immutable after write — no updates or deletes
+- **Errors:**
+  - `ValidationError` — Pydantic schema validation failed (extra fields, wrong types)
+  - `IntegrityError` — duplicate `(task_id, claim, ref_value)` combination
+- **Used in:** Step 3 (store every material claim), Step 4 (store follow-up facts), Step 5 (record contradictions), Review R-1, R-2, R-3
+
+### `sql_query`
+
+- **Type:** Application Function
+- **Parameters:**
+  - `query` (`str`): SQL SELECT statement. REQUIRED
+  - `params` (`list[Any] | None`): Positional bind parameters. OPTIONAL
+- **Returns:** `QueryResult` — `{"columns": list[str], "rows": list[list[Any]], "row_count": int}`
+- **Constraints:**
+  - Read-only — only SELECT statements allowed; INSERT/UPDATE/DELETE rejected
+  - Parameterized queries only — string interpolation rejected at parse time
+  - Maximum 1000 rows returned; query must include LIMIT if more expected
+  - Connection opened with `isolation_level="DEFERRED"`, `check_same_thread=False`
+  - Timeout: 5 seconds per query
+- **Errors:**
+  - `ReadOnlyViolation` — non-SELECT statement attempted
+  - `ParameterError` — query has placeholders but no params (or mismatch count)
+  - `QueryTimeout` — exceeded 5-second limit
+  - `SQLError` — syntax error or unknown table/column
+- **Used in:** Step 1 (read accepted questions), Step 3 (check existing facts), Review R-1 through R-6
+
+### `validate_schema`
+
+- **Type:** Application Function
+- **Parameters:**
+  - `model_name` (`str`): Pydantic model class name (e.g., `"SearchResults"`, `"FactRecord"`). REQUIRED
+  - `data` (`dict[str, Any]`): Data to validate. REQUIRED
+- **Returns:** `ValidationResult` — `{"valid": bool, "errors": list[ValidationError] | None}` where `ValidationError = {"field": str, "message": str, "type": str}`
+- **Constraints:**
+  - All models use `extra="forbid"` — unknown fields rejected
+  - Strict types enforced — no coercion (e.g., `"123"` rejected for `int` field)
+  - Model must be registered in the schema registry
+- **Errors:**
+  - `ModelNotFound` — `model_name` not in schema registry
+  - `ValidationError` — returned as data (`valid: false`), not raised
+- **Used in:** Step 6 (validate SearchResults output), Review R-6 (external reference schema)
+
+### `llm_step`
+
+- **Type:** Application Function
+- **Parameters:**
+  - `prompt` (`str`): Instruction for the model. REQUIRED
+  - `context` (`list[dict[str, str]]`): Input context items `[{"role": str, "content": str}]`. REQUIRED
+  - `output_schema` (`str`): Pydantic model name for structured output. REQUIRED
+  - `max_tokens` (`int`): Token budget for this call. OPTIONAL, default `4096`
+  - `temperature` (`float`): Sampling temperature. OPTIONAL, default `0.0`
+- **Returns:** `LLMStepResult` — `{"output": dict[str, Any], "usage": {"input_tokens": int, "output_tokens": int}, "receipt_id": str}`
+- **Constraints:**
+  - One bounded model call — no multi-turn conversation
+  - Output must conform to `output_schema` (Pydantic validated)
+  - `max_tokens` capped at model's configured limit per agent
+  - Each call generates a Receipt for auditability
+  - Temperature 0.0 for deterministic output; >0 only when policy allows
+- **Errors:**
+  - `SchemaValidationError` — model output did not match `output_schema`
+  - `TokenBudgetExceeded` — `max_tokens` exceeds agent's configured limit
+  - `ModelError` — upstream API error (timeout, rate limit, etc.)
+- **Used in:** Step 2 (select source judgment), Step 4 (evaluate leads)
+
 ## Steps
 
 ### Step 1: Read the accepted questions
