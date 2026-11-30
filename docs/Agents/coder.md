@@ -21,6 +21,99 @@ Coder does not search for files, choose architecture, or write to the repository
 | `validate_schema` | Application Function | Pydantic validation |
 | `llm_step` | Application Function | One bounded code-generation call with Pydantic output schema |
 
+## Tool Specifications
+
+### `store_code_file`
+- **Type:** Model Tool
+- **Parameters:**
+  - `filename` (`str`): Relative path exactly as assigned in the Coder task (e.g. `"src/chat.ts"`). REQUIRED
+  - `lines_of_text` (`list[str]`): Complete file content as a list of lines. REQUIRED
+- **Returns:** `CodeFileReceipt` — `{"artifact_ref": str, "content_sha256": str, "line_count": int, "stored_at": str}`
+- **Constraints:**
+  - Model supplies only `filename` and `lines_of_text` — Application binds `task_id`, File Action ref, `package_revision`, and Source Checkpoint
+  - `filename` must match the assigned relative path exactly; absolute paths and traversal sequences (`..`) rejected
+  - Writes to `artifact_store` only — never to the target repository
+  - `eager_input_streaming` recommended for large files (Anthropic provider config)
+  - Maximum file size: 10 MB (matches `ClaudeAgentOptions.max_buffer_size`)
+- **Errors:**
+  - `PathTraversalError` → agent state `blocked` if filename contains `..` or is absolute
+  - `FilenameMismatch` → agent state `blocked` if filename differs from assigned path
+  - `StorageError` → agent state `failed` if artifact_store write fails
+- **Used in:** Step 3 (store the artifact), Review C-1
+
+### `static_parse`
+- **Type:** Application Function
+- **Parameters:**
+  - `content` (`str`): The file content to parse. REQUIRED
+  - `language` (`str`): Target language (e.g. `"python"`, `"typescript"`, `"rust"`, `"go"`). REQUIRED
+  - `filename` (`str`): Filename for error reporting context. OPTIONAL
+- **Returns:** `ParseResult` — `{"valid": bool, "errors": list[ParseError], "warnings": list[ParseWarning]}`
+  - Each `ParseError`: `{"line": int, "column": int, "message": str, "severity": str}`
+- **Constraints:**
+  - Parse only — does not execute, lint, or type-check
+  - Uses language-native parsers: `ast.parse` (Python), `typescript.createSourceFile` (TS), `tree-sitter` (others)
+  - Maximum content size: 10 MB
+- **Errors:**
+  - `UnsupportedLanguage` → returns `valid=False` with error (does not raise)
+  - Returns `valid=False` with error list on parse failure (does not raise)
+- **Used in:** Step 2 (verify file parses), Review C-2
+
+### `verify_contract`
+- **Type:** Application Function
+- **Parameters:**
+  - `content` (`str`): The generated file content. REQUIRED
+  - `task_ref` (`str`): Coder task ref containing the interface and import contracts. REQUIRED
+  - `language` (`str`): Target language for symbol extraction. REQUIRED
+- **Returns:** `ContractResult` — `{"satisfied": bool, "missing_interfaces": list[str], "missing_imports": list[str], "extra_imports": list[str], "details": list[ContractViolation]}`
+  - Each `ContractViolation`: `{"rule": str, "expected": str, "actual": str | None}`
+- **Constraints:**
+  - Checks interface presence (exported functions, classes, types) against the task contract
+  - Checks imports against the allowed import list — extras flagged
+  - Does not execute or type-check — symbol-level structural verification
+- **Errors:**
+  - `TaskRefNotFound` → agent state `blocked` if task_ref does not resolve
+  - Returns `satisfied=False` with violation list on failure (does not raise)
+- **Used in:** Step 2 (verify interfaces and imports), Review C-3
+
+### `validate_schema`
+- **Type:** Application Function
+- **Parameters:**
+  - `data` (`dict | list`): The data to validate. REQUIRED
+  - `schema` (`str`): Pydantic model name from the registry (e.g. `"CodeFile"`, `"CoderTask"`). REQUIRED
+  - `strict` (`bool`): Enable strict type coercion. OPTIONAL — defaults to `True`
+- **Returns:** `ValidationResult` — `{"valid": bool, "errors": list[ValidationError] | None, "model": str}`
+- **Constraints:**
+  - All models use `extra="forbid"` — unknown fields are rejected
+  - Strict mode enforces exact types (no str→int coercion)
+  - Schema must exist in the registered model catalog
+- **Errors:**
+  - `SchemaNotFound` → agent state `failed` if model name not in registry
+  - Returns `valid=False` with error list on validation failure (does not raise)
+- **Used in:** Step 1 (validate task input), Step 3 (validate CodeFile output), Review C-1, Review C-5
+
+### `llm_step`
+- **Type:** Application Function
+- **Parameters:**
+  - `prompt` (`str`): The code-generation task description. REQUIRED
+  - `output_schema` (`str`): Pydantic model name for structured output (e.g. `"CodeGenerationOutput"`). REQUIRED
+  - `context` (`list[dict]`): Supporting context — task interface, conventions, requirements. OPTIONAL — defaults to `[]`
+  - `max_tokens` (`int`): Maximum response tokens. OPTIONAL — defaults to `8192`
+  - `temperature` (`float`): Sampling temperature. OPTIONAL — defaults to `0.0`
+- **Returns:** Instance of the Pydantic model named in `output_schema`
+- **Constraints:**
+  - One bounded code-generation call — no loop, no retry, no multi-turn conversation
+  - Output must pass `validate_schema` with the specified `output_schema`
+  - Model cannot call tools or access files — receives only the supplied context
+  - Timeout: 120 seconds (longer than other agents due to code generation)
+- **Errors:**
+  - `SchemaNotFound` → agent state `failed` if output_schema not in registry
+  - `ValidationError` → agent state `failed` if model output doesn't match schema
+  - `ModelTimeout` → agent state `failed` with elapsed time
+  - `ModelError` → agent state `failed` with provider error detail
+- **Used in:** Step 2 (write the complete file)
+
+---
+
 ## Steps
 
 ### Step 1: Read the task — do not search

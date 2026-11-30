@@ -26,6 +26,170 @@ Discovery does not research external technology, choose architecture, or propose
 | `path_allowed` | Application Function | Resolve and check path containment |
 | `llm_step` | Application Function | One bounded judgment call with Pydantic output schema |
 
+## Tool Specifications
+
+### `sql_query`
+- **Type:** Model Tool
+- **Parameters:**
+  - `query` (`str`): Parameterized SQL SELECT statement. REQUIRED
+  - `params` (`list[Any]`): Bind values for `?` placeholders. OPTIONAL — defaults to `[]`
+  - `db` (`str`): Database target — `"task"` or `"repo_index"`. OPTIONAL — defaults to `"task"`
+- **Returns:** `list[dict[str, Any]]` — rows as column-keyed dicts
+- **Constraints:**
+  - Read-only connection (`PRAGMA query_only = ON`)
+  - Maximum 1000 rows per result set
+  - Query timeout: 5 seconds
+  - Only SELECT statements accepted; DDL/DML rejected at parse time
+- **Errors:**
+  - `ReadOnlyViolation` → agent state `blocked` if query attempts write
+  - `QueryTimeout` → agent state `failed` with elapsed time
+  - `SQLParseError` → agent state `failed` with parse detail
+- **Used in:** Step 2 (record branch/commit facts), Step 4 (classify capabilities), Review D-4, Review D-6
+
+### `persist_fact`
+- **Type:** Application Function
+- **Parameters:**
+  - `task_id` (`str`): Task identity. REQUIRED
+  - `fact_type` (`str`): One of `FACT`, `INFERENCE`, `ASSUMPTION`, `UNKNOWN`, `CONFLICT`, `PROPOSAL`. REQUIRED
+  - `namespace` (`str`): Dot-separated scope (e.g. `"repo.branch"`, `"request.hash"`). REQUIRED
+  - `key` (`str`): Fact identifier within namespace. REQUIRED
+  - `value` (`str`): Fact content. REQUIRED
+  - `source_ref` (`dict`): Source Reference with `ref_type` and locator. REQUIRED
+  - `source_checkpoint` (`str`): Source Checkpoint hash this fact belongs to. REQUIRED
+- **Returns:** `FactRow` — the upserted row with `fact_id`, `created_at`, `version`
+- **Constraints:**
+  - Parameterized upsert — same `(task_id, namespace, key)` overwrites with version increment
+  - `extra="forbid"` on input schema — unknown fields rejected
+  - `source_ref` must resolve to a stored Receipt or artifact
+- **Errors:**
+  - `ValidationError` → agent state `failed` if schema check fails
+  - `ForeignKeyViolation` → agent state `blocked` if `source_ref` points to nonexistent row
+  - `IntegrityError` → agent state `blocked` on constraint violation
+- **Used in:** Step 1 (request_facts row), Step 2 (branch/commit/working-tree facts), Step 3 (index hashes), Step 4 (capability classifications)
+
+### `scan_repo`
+- **Type:** Application Function
+- **Parameters:**
+  - `argv` (`list[str]`): Git CLI arguments as a list (e.g. `["log", "--oneline", "-10"]`). REQUIRED
+  - `cwd` (`Path`): Working directory for the git command. OPTIONAL — defaults to `workspace_root`
+- **Returns:** `ScanResult` — `{"stdout": str, "stderr": str, "returncode": int}`
+- **Constraints:**
+  - Executed via `subprocess.run(["git"] + argv)` — no shell interpolation
+  - Allowlisted subcommands only: `log`, `show`, `diff`, `ls-files`, `ls-tree`, `rev-parse`, `status`, `branch`, `tag`, `remote`
+  - Write subcommands (`commit`, `push`, `checkout`, `reset`, `merge`) blocked
+  - Timeout: 30 seconds
+- **Errors:**
+  - `CommandNotAllowed` → agent state `blocked` if subcommand not in allowlist
+  - `SubprocessTimeout` → agent state `failed` with timeout detail
+  - `NoRepositoryError` → agent state `blocked` if `workspace_root` is null
+- **Used in:** Step 2 (scan branch, commit, working-tree state)
+
+### `build_repo_index`
+- **Type:** Application Function
+- **Parameters:**
+  - `workspace_root` (`Path`): Repository root path. REQUIRED
+  - `source_checkpoint` (`str`): Source Checkpoint hash to bind the index to. REQUIRED
+  - `ignore_rules` (`list[str]`): Glob patterns for paths to skip (e.g. `["node_modules/**", ".git/**"]`). OPTIONAL — defaults to `.gitignore` patterns
+  - `symbol_languages` (`list[str]`): Languages to extract symbols for (e.g. `["python", "typescript"]`). OPTIONAL — auto-detected if omitted
+- **Returns:** `FilesystemIndex` — indexed files, symbols, imports, exports, dependencies, with `index_sha256` and `ignore_rules_sha256`
+- **Constraints:**
+  - Bound to exactly one Source Checkpoint — reindex required on checkpoint change
+  - Writes to `repo_index.db` (separate from `task.db`)
+  - Maximum 100,000 files indexed per run
+  - Paths checked via `path_allowed` during walk — escapes blocked
+- **Errors:**
+  - `PathEscapeError` → agent state `blocked` if any path exits `workspace_root`
+  - `IndexLimitExceeded` → agent state `failed` with count
+  - `CheckpointMismatch` → agent state `blocked` if checkpoint changed during indexing
+- **Used in:** Step 3 (build FilesystemIndex), Review D-3
+
+### `parse_manifest`
+- **Type:** Application Function
+- **Parameters:**
+  - `file_path` (`Path`): Path to the manifest file. REQUIRED
+  - `format` (`str`): One of `"pyproject"`, `"package_json"`, `"cargo_toml"`, `"go_mod"`, `"pom_xml"`. OPTIONAL — auto-detected from filename
+- **Returns:** `ManifestData` — `{"name": str, "version": str | None, "dependencies": list[DependencyRecord], "scripts": dict[str, str], "raw_sections": dict}`
+- **Constraints:**
+  - Read-only — does not modify the manifest file
+  - Uses `ruamel.yaml` safe loader for YAML manifests, `tomllib` for TOML
+  - Maximum file size: 1 MB
+  - Path must pass `path_allowed` check
+- **Errors:**
+  - `ParseError` → agent state `failed` with line number and detail
+  - `UnsupportedFormat` → agent state `failed` if format not recognized
+  - `PathEscapeError` → agent state `blocked` if path exits workspace
+- **Used in:** Step 2 (read dependency manifests), Step 4 (classify capabilities from dependencies)
+
+### `sha256`
+- **Type:** Application Function
+- **Parameters:**
+  - `content` (`str | None`): Text to hash. REQUIRED if `file_path` is None
+  - `file_path` (`Path | None`): File to hash. REQUIRED if `content` is None
+- **Returns:** `str` — lowercase hex-encoded SHA-256 digest
+- **Constraints:**
+  - Exactly one of `content` or `file_path` must be provided
+  - File path must pass `path_allowed` check
+  - Maximum file size for hashing: 50 MB
+- **Errors:**
+  - `ValueError` → agent state `failed` if both or neither parameter provided
+  - `FileNotFoundError` → agent state `failed` if file does not exist
+  - `PathEscapeError` → agent state `blocked` if path exits workspace
+- **Used in:** Step 1 (hash request text), Step 3 (index_sha256, ignore_rules_sha256), Review D-1
+
+### `validate_schema`
+- **Type:** Application Function
+- **Parameters:**
+  - `data` (`dict | list`): The data to validate. REQUIRED
+  - `schema` (`str`): Pydantic model name from the registry (e.g. `"FilesystemIndex"`, `"FactRow"`, `"CapabilityClassification"`). REQUIRED
+  - `strict` (`bool`): Enable strict type coercion. OPTIONAL — defaults to `True`
+- **Returns:** `ValidationResult` — `{"valid": bool, "errors": list[ValidationError] | None, "model": str}`
+- **Constraints:**
+  - All models use `extra="forbid"` — unknown fields are rejected
+  - Strict mode enforces exact types (no str→int coercion)
+  - Schema must exist in the registered model catalog
+- **Errors:**
+  - `SchemaNotFound` → agent state `failed` if model name not in registry
+  - Returns `valid=False` with error list on validation failure (does not raise)
+- **Used in:** Step 6 (validate FilesystemIndex output), Review D-3, Review D-5
+
+### `path_allowed`
+- **Type:** Application Function
+- **Parameters:**
+  - `path` (`str | Path`): The path to check. REQUIRED
+  - `base` (`Path`): The sandbox root to check containment against. OPTIONAL — defaults to `workspace_root`
+- **Returns:** `PathCheckResult` — `{"allowed": bool, "resolved": str, "reason": str | None}`
+- **Constraints:**
+  - Resolves symlinks before checking containment
+  - Rejects `..` traversal, absolute paths outside base, and symlink escapes
+  - On Windows, normalizes path separators before comparison
+- **Errors:**
+  - `PathEscapeError` → agent state `blocked` with the resolved path and escape detail
+  - `FileNotFoundError` → returns `allowed=False` with reason (does not raise)
+- **Used in:** Step 2 (every walked path), Step 3 (during index walk), Review D-2
+
+### `llm_step`
+- **Type:** Application Function
+- **Parameters:**
+  - `prompt` (`str`): The judgment question or task. REQUIRED
+  - `output_schema` (`str`): Pydantic model name for the expected output. REQUIRED
+  - `context` (`list[dict]`): Supporting context items (facts, artifacts, prior results). OPTIONAL — defaults to `[]`
+  - `max_tokens` (`int`): Maximum response tokens. OPTIONAL — defaults to `2048`
+  - `temperature` (`float`): Sampling temperature. OPTIONAL — defaults to `0.0`
+- **Returns:** Instance of the Pydantic model named in `output_schema`
+- **Constraints:**
+  - One bounded model call — no loop, no retry, no conversation
+  - Output must pass `validate_schema` with the specified `output_schema`
+  - Model cannot call tools or access files — receives only the supplied context
+  - Timeout: 60 seconds
+- **Errors:**
+  - `SchemaNotFound` → agent state `failed` if output_schema not in registry
+  - `ValidationError` → agent state `failed` if model output doesn't match schema
+  - `ModelTimeout` → agent state `failed` with elapsed time
+  - `ModelError` → agent state `failed` with provider error detail
+- **Used in:** Step 4 (classify capabilities requiring judgment), Step 5 (identify decisions)
+
+---
+
 ## Steps
 
 ### Step 1: Record the request
