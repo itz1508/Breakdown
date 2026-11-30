@@ -18,6 +18,9 @@ Middleware does not author artifact content, approve packages, or release on a m
 
 | Tool | Type | Purpose |
 |---|---|---|
+| `sql_read` | Application Function | Read-only queries against `task.db` — facts, receipts, reviews, findings, handoffs |
+| `read_artifact` | Application Function | Read an immutable artifact from `artifact_store` by ref and verify content hash |
+| `read_file_range` | Application Function | Read a bounded range from a source file (for path/symbol verification) |
 | `resolve_review_policy` | Application Function | Load the registered policy by ID and version |
 | `create_handoff_record` | Application Function | Create immutable Handoff record (producer, consumer, artifact, hash, policy) |
 | `load_review_inputs` | Application Function | Load artifact, supplemental refs, and FACT rows needed by the policy |
