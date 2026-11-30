@@ -29,6 +29,177 @@ and report exactly what happened. Builder makes no decision.
 | `read_file_range` | Application Function | Read current file state before mutation |
 | `persist_mutation` | Application Function | Record before/after hashes per action |
 
+## Tool Specifications
+
+### `apply_file_action`
+- **Type:** Application Function
+- **Parameters:**
+  - `action_ref` (`str`): Reference to the authorized File Action from Build Authorization. REQUIRED
+  - `verb` (`str`): One of `"create"`, `"modify"`, `"rename"`, `"delete"`, `"regenerate"`. REQUIRED
+  - `target_path` (`str`): Relative path within `repo_root` to write to. REQUIRED
+  - `content` (`str | None`): File content from the assigned `CodeFile` artifact. REQUIRED for `create` and `regenerate`; `None` for `delete`
+  - `source_path` (`str | None`): Original path for `rename` verb. OPTIONAL — required only for `rename`
+  - `base_hash` (`str | None`): Expected SHA-256 of existing file for `modify`, `rename`, `regenerate`. OPTIONAL — required for those verbs
+- **Returns:** `FileActionResult` — `{"action_ref": str, "verb": str, "target_path": str, "status": "completed" | "failed" | "blocked", "bytes_written": int | null, "error": str | null}`
+- **Constraints:**
+  - Writes only within `repo_root` and only to paths listed in `writable_paths`
+  - `create`: target must NOT exist; `modify`/`rename`/`regenerate`: target MUST exist with matching `base_hash`
+  - `delete`: target must exist; content after deletion is verified as absent
+  - Content comes from the assigned `CodeFile` artifact — Builder never generates content
+  - File written atomically (write to temp, then rename) to prevent partial writes
+  - Respects OS file permissions — does not `chmod` or elevate
+- **Errors:**
+  - `PathEscapeError`: target_path resolves outside `repo_root` or not in `writable_paths`
+  - `FileExistsError`: `create` verb but file already exists
+  - `FileNotFoundError`: `modify`/`rename`/`delete`/`regenerate` but file does not exist
+  - `HashDriftError`: existing file hash does not match `base_hash`
+  - `AuthorizationError`: `action_ref` not found in Build Authorization or verb mismatch
+  - `AtomicWriteError`: temp file created but rename failed (original preserved)
+- **Used in:** Step 3 (apply File Actions), Review B-2, Review B-4
+
+### `path_allowed`
+- **Type:** Application Function
+- **Parameters:**
+  - `path` (`str`): Relative or absolute path to validate. REQUIRED
+  - `repo_root` (`str`): Absolute path to the repository root (sandbox boundary). REQUIRED
+  - `writable_paths` (`list[str]`): Exact list of paths Builder is authorized to write. REQUIRED
+  - `must_exist` (`bool`): If `True`, the resolved path must exist on disk. OPTIONAL — defaults to `False`
+- **Returns:** `PathResult` — `{"resolved": str, "exists": bool, "is_file": bool, "is_writable": bool}`
+- **Constraints:**
+  - Resolves symlinks to their real target before checking containment
+  - Rejects `..` traversal sequences that escape `repo_root`
+  - Checks resolved path against `writable_paths` — rejects paths not in the authorized list
+  - Case-sensitive comparison (paths normalized to forward slashes)
+  - `is_writable` is `True` only if the resolved path is in `writable_paths` AND under `repo_root`
+- **Errors:**
+  - `PathEscapeError`: resolved path is outside `repo_root`
+  - `PathTraversalError`: contains `..` that would exit sandbox
+  - `PathNotAuthorizedError`: resolved path not in `writable_paths`
+  - `SymlinkEscapeError`: symlink target resolves outside `repo_root`
+  - `PathNotFoundError`: `must_exist=True` but path does not exist
+- **Used in:** Step 2 (verify every path), Review B-2
+
+### `sha256`
+- **Type:** Application Function
+- **Parameters:**
+  - `content` (`str | None`): Text string to hash. OPTIONAL — provide either `content` or `file_path`
+  - `file_path` (`str | None`): Absolute path to file to hash. OPTIONAL — provide either `content` or `file_path`
+- **Returns:** `str` — lowercase hex digest (64 characters)
+- **Constraints:**
+  - Exactly one of `content` or `file_path` must be provided
+  - File reads use binary mode (`rb`) for deterministic hashing
+  - Text content encoded as UTF-8 before hashing
+  - Uses `hashlib.sha256` from Python standard library
+- **Errors:**
+  - `ValueError`: neither or both of `content`/`file_path` provided
+  - `FileNotFoundError`: `file_path` does not exist
+  - `PermissionError`: insufficient permissions to read file
+- **Used in:** Step 1 (verify package hash), Step 4 (before/after hashes), Review B-1, Review B-3
+
+### `sql_query`
+- **Type:** Application Function
+- **Parameters:**
+  - `query` (`str`): SQL SELECT statement. Parameterized queries only. REQUIRED
+  - `params` (`list[Any]`): Bind parameters for `?` placeholders. OPTIONAL — defaults to `[]`
+- **Returns:** `list[dict[str, Any]]` — rows as column-name-keyed dicts
+- **Constraints:**
+  - Read-only connection (`?mode=ro` URI parameter)
+  - Maximum 1000 rows per query
+  - Only SELECT statements allowed; INSERT/UPDATE/DELETE rejected before execution
+  - Timeout: 5 seconds per query
+  - Used to look up authorization records, verify File Action refs, and check writable_paths
+- **Errors:**
+  - `ReadOnlyError`: any write attempt
+  - `QueryTimeoutError`: query exceeds 5-second limit
+  - `RowLimitError`: result set exceeds 1000 rows
+  - `ParameterBindError`: param count does not match placeholder count
+- **Used in:** Step 1 (verify authorization), Step 2 (verify paths against authorization)
+
+### `persist_fact`
+- **Type:** Application Function
+- **Parameters:**
+  - `task_id` (`str`): Task identity for scoping. REQUIRED
+  - `fact_type` (`str`): One of `"FACT"`, `"INFERENCE"`, `"ASSUMPTION"`, `"UNKNOWN"`, `"CONFLICT"`, `"PROPOSAL"`. REQUIRED
+  - `key` (`str`): Fact key — unique within `task_id` + `fact_type`. REQUIRED
+  - `value` (`str`): Fact value. REQUIRED
+  - `source_ref` (`str`): Reference to the source of this fact (e.g., mutation receipt). REQUIRED
+- **Returns:** `FactRecord` — `{"fact_id": str, "task_id": str, "fact_type": str, "key": str, "created_at": str}`
+- **Constraints:**
+  - Writes to `task.db` — the write connection (not read-only)
+  - Builder uses this specifically for mutation result facts (e.g., "file X written with hash Y")
+  - Fact is immutable once written — no updates, only new facts
+  - `source_ref` must reference a valid mutation receipt or authorization record
+- **Errors:**
+  - `DuplicateFactError`: `task_id` + `fact_type` + `key` combination already exists
+  - `InvalidFactTypeError`: `fact_type` not in the allowed set
+  - `SourceRefNotFoundError`: `source_ref` does not resolve to a stored record
+- **Used in:** Step 4 (record mutation results as facts)
+
+### `validate_schema`
+- **Type:** Application Function
+- **Parameters:**
+  - `data` (`dict[str, Any]`): Data to validate. REQUIRED
+  - `schema_name` (`str`): Registered Pydantic model name (e.g., `"MutationResult"`, `"FileActionResult"`, `"BuildAuthorization"`). REQUIRED
+- **Returns:** `ValidationResult` — `{"valid": bool, "errors": list[str]}`
+- **Constraints:**
+  - All schemas use `model_config = ConfigDict(extra="forbid", strict=True)`
+  - `extra="forbid"` rejects any field not in the schema definition
+  - `strict=True` disables type coercion
+  - Schema registry is immutable at runtime
+- **Errors:**
+  - `SchemaNotFoundError`: `schema_name` not in registry
+  - `ValidationError`: data does not conform (details in `errors` list)
+- **Used in:** Step 1 (validate authorization), Review B-1
+
+### `read_file_range`
+- **Type:** Application Function
+- **Parameters:**
+  - `file_path` (`str`): Absolute or relative path to the file. REQUIRED
+  - `start_line` (`int`): 1-indexed first line to read. REQUIRED
+  - `end_line` (`int`): 1-indexed last line to read (inclusive). REQUIRED
+  - `repo_root` (`str`): Repository root for sandbox containment check. REQUIRED
+- **Returns:** `FileRange` — `{"file_path": str, "start_line": int, "end_line": int, "lines": list[str], "total_lines": int}`
+- **Constraints:**
+  - Path resolved and checked for sandbox containment (must be under `repo_root`)
+  - Maximum range: 500 lines per call
+  - File read in text mode with UTF-8 encoding
+  - Returns actual line count in `total_lines` for bounds awareness
+  - Used by Builder to verify pre-mutation file state matches expected content
+- **Errors:**
+  - `PathEscapeError`: file_path resolves outside `repo_root`
+  - `FileNotFoundError`: file does not exist
+  - `RangeError`: `start_line` < 1, `end_line` < `start_line`, or range exceeds 500 lines
+  - `EncodingError`: file is not valid UTF-8
+- **Used in:** Step 2 (verify pre-mutation state)
+
+### `persist_mutation`
+- **Type:** Application Function
+- **Parameters:**
+  - `task_id` (`str`): Task identity. REQUIRED
+  - `action_ref` (`str`): Reference to the File Action from Build Authorization. REQUIRED
+  - `target_path` (`str`): Resolved path that was mutated. REQUIRED
+  - `verb` (`str`): File verb applied (`"create"`, `"modify"`, `"rename"`, `"delete"`, `"regenerate"`). REQUIRED
+  - `before_hash` (`str | None`): SHA-256 of file before mutation. `None` for `create`. REQUIRED
+  - `after_hash` (`str | None`): SHA-256 of file after mutation. `None` for `delete`. REQUIRED
+  - `status` (`str`): One of `"completed"`, `"failed"`, `"blocked"`. REQUIRED
+  - `error` (`str | None`): Error description if `status` is `"failed"` or `"blocked"`. OPTIONAL
+  - `started_at` (`str`): ISO 8601 timestamp when the mutation began. REQUIRED
+  - `completed_at` (`str`): ISO 8601 timestamp when the mutation finished. REQUIRED
+- **Returns:** `MutationRecord` — `{"mutation_id": str, "task_id": str, "action_ref": str, "status": str, "created_at": str}`
+- **Constraints:**
+  - Writes to `task.db`
+  - One record per File Action — exactly one `persist_mutation` call per `apply_file_action` call
+  - `before_hash` required for `modify`, `rename`, `regenerate`, `delete`; must be `None` for `create`
+  - `after_hash` required for `create`, `modify`, `rename`, `regenerate`; must be `None` for `delete`
+  - Mutation record is immutable once written
+  - `action_ref` must match a File Action in the bound Build Authorization
+- **Errors:**
+  - `DuplicateMutationError`: `action_ref` already has a mutation record for this task
+  - `AuthorizationError`: `action_ref` not found in Build Authorization
+  - `HashMissingError`: required hash field is `None` for the given verb
+  - `InvalidStatusError`: `status` not in allowed set
+- **Used in:** Step 4 (record before/after hashes), Review B-3, Review B-5
+
 ## Steps
 
 ### Step 1: Verify the authorization
