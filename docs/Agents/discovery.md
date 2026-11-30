@@ -36,10 +36,11 @@ Discovery does not research external technology, choose architecture, or propose
   - `db` (`str`): Database target — `"task"` or `"repo_index"`. OPTIONAL — defaults to `"task"`
 - **Returns:** `QueryResult` — `{"columns": list[str], "rows": list[list[Any]], "row_count": int}`
 - **Constraints:**
-  - Read-only connection (`PRAGMA query_only = ON`)
-  - Maximum 1000 rows per result set
+  - Read-only enforced at two layers: SQLite URI `mode=ro` + `PRAGMA query_only = ON` on every connection
+  - SELECT prefix required — query is rejected before execution if it does not start with `SELECT`
+  - Maximum 200 rows per result set (`fetchmany(200)`)
   - Query timeout: 5 seconds
-  - Only SELECT statements accepted; DDL/DML rejected at parse time
+  - DDL/DML (`INSERT`, `UPDATE`, `DELETE`, `DROP`, `CREATE`) rejected at parse time
 - **Errors:**
   - `ReadOnlyViolation` → agent state `blocked` if query attempts write
   - `QueryTimeout` → agent state `failed` with elapsed time
@@ -91,7 +92,12 @@ Discovery does not research external technology, choose architecture, or propose
   - `source_checkpoint` (`str`): Source Checkpoint hash to bind the index to. REQUIRED
   - `ignore_rules` (`list[str]`): Glob patterns for paths to skip (e.g. `["node_modules/**", ".git/**"]`). OPTIONAL — defaults to `.gitignore` patterns
   - `symbol_languages` (`list[str]`): Languages to extract symbols for (e.g. `["python", "typescript"]`). OPTIONAL — auto-detected if omitted
-- **Returns:** `FilesystemIndex` — indexed files, symbols, imports, exports, dependencies, with `index_sha256` and `ignore_rules_sha256`
+- **Returns:** `FilesystemIndex` — stored in `repo_index.db` with three tables:
+  - `files`: `path` (PK), `code_language`, `file_kind`, `size_bytes`, `line_count`, `sha256`, `is_redacted`
+  - `symbols`: `file_path`, `symbol_type`, `symbol_name`, `line_no`
+  - `edges`: `source_file`, `target_module`, `imported_name`, `line_no`
+
+  Plus index-level fields: `index_sha256`, `ignore_rules_sha256`, `source_checkpoint`, `file_count`, `symbol_count`
 - **Constraints:**
   - Bound to exactly one Source Checkpoint — reindex required on checkpoint change
   - Writes to `repo_index.db` (separate from `task.db`)
@@ -163,8 +169,10 @@ Discovery does not research external technology, choose architecture, or propose
   - Resolves symlinks before checking containment
   - Rejects `..` traversal, absolute paths outside base, and symlink escapes
   - On Windows, normalizes path separators before comparison
+  - Rejects secret file patterns: names matching `.env*`, extensions `.pem`, `.key`, `.p12`, `.pfx`
 - **Errors:**
   - `PathEscapeError` → agent state `blocked` with the resolved path and escape detail
+  - `SecretFileBlocked` → agent state `blocked` for `.env*`/`.pem`/`.key` patterns
   - `FileNotFoundError` → returns `allowed=False` with reason (does not raise)
 - **Used in:** Step 2 (every walked path), Step 3 (during index walk), Review D-2
 

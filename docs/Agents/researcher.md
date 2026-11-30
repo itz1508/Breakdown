@@ -194,7 +194,7 @@ Researcher does not query the repository, choose architecture, or claim local im
 - **Constraints:**
   - Read-only — only SELECT statements allowed; INSERT/UPDATE/DELETE rejected
   - Parameterized queries only — string interpolation rejected at parse time
-  - Maximum 1000 rows returned; query must include LIMIT if more expected
+  - Maximum 200 rows (`fetchmany(200)`) returned; query must include LIMIT if more expected
   - Connection opened with `isolation_level="DEFERRED"`, `check_same_thread=False`
   - Timeout: 5 seconds per query
 - **Errors:**

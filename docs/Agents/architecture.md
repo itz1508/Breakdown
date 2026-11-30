@@ -246,6 +246,23 @@ Every agent follows: **YAML in, Python body, JSON out.**
 | `hashlib.sha256` | Standard library only — no external hashing dependencies |
 | Source References | Every claim must cite `ref_type` + locator (`path_symbol`, `source_version_date`, `query_receipt`, `command_receipt`) |
 
+### Tool vs Middleware vs Orchestrator Separation
+
+Three distinct layers — each has a specific role:
+
+| Layer | Rule | Example |
+|---|---|---|
+| **Core Tool** | Explicit typed parameters only. Never uses `**kwargs`. Single responsibility. | `sql_query(query: str, params: list)` |
+| **Middleware** | Uses `*args, **kwargs` to wrap any tool. Handles cross-cutting concerns (path guard, audit logging, retry). Never knows tool internals. | `guard_workspace_paths(tool_fn)` decorator, `audit_tool_call(tool_fn)` decorator |
+| **Orchestrator** | Validates raw JSON input with Pydantic first, then dispatches to middleware-wrapped tools with clean kwargs. | `dispatch_tool(name, args_json)` → validates → calls wrapped tool |
+
+**Key rule:** Core tools stay pure and strongly typed. Middleware wraps them with decorators (`@functools.wraps`). Orchestrator (Application) validates then dispatches. No layer bleeds into another.
+
+**Breakdown mapping:**
+- Core tools = all tools in agent tool tables (`sql_query`, `path_allowed`, `sha256`, etc.)
+- Middleware decorators = `guard_workspace_paths`, `audit_tool_call`, `require_sealed_gate` (pre-flight before `apply_file_action`)
+- Orchestrator = Application `dispatch_tool` in `system/pipeline.py`
+
 ### Tool Result Format Convention
 
 Tool results sent to the model are plain strings — the model cannot parse raw Pydantic JSON reliably across all contexts.

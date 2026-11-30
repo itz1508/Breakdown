@@ -36,7 +36,7 @@ Builder must have no decision left after Planner finishes.
 - **Constraints:**
   - Read-only — only SELECT statements allowed; INSERT/UPDATE/DELETE rejected
   - Parameterized queries only — string interpolation rejected at parse time
-  - Maximum 1000 rows returned; query must include LIMIT if more expected
+  - Maximum 200 rows (`fetchmany(200)`) returned; query must include LIMIT if more expected
   - Timeout: 5 seconds per query
 - **Errors:**
   - `ReadOnlyViolation` — non-SELECT statement attempted

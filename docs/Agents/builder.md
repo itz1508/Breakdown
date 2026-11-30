@@ -71,8 +71,10 @@ and report exactly what happened. Builder makes no decision.
   - Checks resolved path against `writable_paths` — rejects paths not in the authorized list
   - Case-sensitive comparison (paths normalized to forward slashes)
   - `is_writable` is `True` only if the resolved path is in `writable_paths` AND under `repo_root`
+  - Rejects secret file patterns: names matching `.env*`, extensions `.pem`, `.key`, `.p12`, `.pfx`
 - **Errors:**
   - `PathEscapeError`: resolved path is outside `repo_root`
+  - `SecretFileBlocked`: path matches a secret file pattern
   - `PathTraversalError`: contains `..` that would exit sandbox
   - `PathNotAuthorizedError`: resolved path not in `writable_paths`
   - `SymlinkEscapeError`: symlink target resolves outside `repo_root`
@@ -104,7 +106,7 @@ and report exactly what happened. Builder makes no decision.
 - **Returns:** `QueryResult` — `{"columns": list[str], "rows": list[list[Any]], "row_count": int}`
 - **Constraints:**
   - Read-only connection (`?mode=ro` URI parameter)
-  - Maximum 1000 rows per query
+  - Maximum 200 rows (`fetchmany(200)`) per query
   - Only SELECT statements allowed; INSERT/UPDATE/DELETE rejected before execution
   - Timeout: 5 seconds per query
   - Used to look up authorization records, verify File Action refs, and check writable_paths
@@ -162,6 +164,7 @@ and report exactly what happened. Builder makes no decision.
   - `end_line` (`int`): 1-indexed last line to read (inclusive). REQUIRED
   - `repo_root` (`str`): Repository root for sandbox containment check. REQUIRED
 - **Returns:** `FileRange` — `{"file_path": str, "start_line": int, "end_line": int, "lines": list[str], "total_lines": int}`
+  - Each entry in `lines` is `"{line_no}: {content}"` (1-indexed, e.g. `"42: def apply():"`). Model can cite exact line numbers from the content.
 - **Constraints:**
   - Path resolved and checked for sandbox containment (must be under `repo_root`)
   - Maximum range: 500 lines per call

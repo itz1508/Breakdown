@@ -35,7 +35,7 @@ Auditor never sees the Planner's private conversation. Auditor never edits the p
 - **Returns:** `QueryResult` — `{"columns": list[str], "rows": list[list[Any]], "row_count": int}`
 - **Constraints:**
   - Connection opened with `sqlite3.connect(db_path, uri=True)` using `?mode=ro` — enforced at SQLite level, not convention
-  - Maximum 1000 rows per query; raises if exceeded
+  - Maximum 200 rows (`fetchmany(200)`) per query; raises if exceeded
   - Only SELECT statements allowed; INSERT/UPDATE/DELETE rejected before execution
   - Timeout: 5 seconds per query
 - **Errors:**
@@ -76,9 +76,11 @@ Auditor never sees the Planner's private conversation. Auditor never edits the p
   - Rejects `..` traversal sequences that escape `repo_root`
   - Rejects absolute paths not under `repo_root`
   - Case-sensitive comparison (even on Windows, paths are normalized)
+  - Rejects secret file patterns: names matching `.env*`, extensions `.pem`, `.key`, `.p12`, `.pfx`
 - **Errors:**
   - `PathEscapeError`: resolved path is outside `repo_root`
   - `PathTraversalError`: contains `..` that would exit sandbox
+  - `SecretFileBlocked`: path matches a secret file pattern
   - `PathNotFoundError`: `must_exist=True` but path does not exist
   - `SymlinkEscapeError`: symlink target resolves outside `repo_root`
 - **Used in:** Step 3 (verify File Action paths), Review A-3
