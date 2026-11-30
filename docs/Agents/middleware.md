@@ -43,6 +43,539 @@ Middleware does not author artifact content, approve packages, or release on a m
 | `sha256` | Application Function | Hash text or artifacts |
 | `validate_schema` | Application Function | Pydantic validation |
 
+## Tool Specifications
+
+### `sql_query`
+
+- **Type:** Application Function
+- **Parameters:**
+  - `query` (`str`): SQL SELECT statement. Parameterized placeholders only — no string interpolation. REQUIRED
+  - `params` (`list[Any]`): Bind values for parameterized placeholders, positional order. OPTIONAL — defaults to `[]`
+  - `max_rows` (`int`): Maximum rows to return. OPTIONAL — defaults to `1000`
+- **Returns:** `QueryResult` — `{"columns": list[str], "rows": list[list[Any]], "row_count": int, "truncated": bool}`
+- **Constraints:**
+  - Read-only connection (`PRAGMA query_only = ON`) — INSERT/UPDATE/DELETE/DROP raise immediately
+  - Queries execute against `task.db` only — no ATTACH, no cross-database access
+  - Statement timeout: 5 seconds
+  - Maximum result size: 1000 rows (configurable via `max_rows`, hard cap 10000)
+  - Only SELECT and WITH (CTE) statements allowed — DDL and DML rejected at parse time
+- **Errors:**
+  - `ReadOnlyViolation`: Query contains a write statement
+  - `QueryTimeout`: Execution exceeds 5 seconds
+  - `ParameterBindError`: Param count does not match placeholder count
+  - `ResultTruncated`: Row count exceeds `max_rows` — `truncated: true` in result, no error raised
+- **Used in:** Step 1, Step 2, Step 5, Reviews M-2, M-9
+
+---
+
+### `read_artifact`
+
+- **Type:** Application Function
+- **Parameters:**
+  - `artifact_ref` (`str`): Unique artifact reference (format: `{task_id}/{artifact_kind}/{revision}`). REQUIRED
+  - `expected_hash` (`str`): SHA-256 hex digest to verify content integrity. REQUIRED
+- **Returns:** `ArtifactContent` — `{"ref": str, "kind": str, "content": str | dict, "hash": str, "byte_size": int, "created_at": str}`
+- **Constraints:**
+  - Immutable read — artifact_store content is append-only, never modified
+  - Hash verification is mandatory — cannot skip `expected_hash`
+  - Maximum artifact size: 10 MB
+  - Returns the full artifact content in `content` field (string for text artifacts, dict for structured)
+- **Errors:**
+  - `ArtifactNotFound`: No artifact exists for the given `artifact_ref`
+  - `HashMismatch`: Computed SHA-256 of stored content does not match `expected_hash`
+  - `ArtifactTooLarge`: Artifact exceeds 10 MB read limit
+- **Used in:** Step 1, Review M-2
+
+---
+
+### `read_file_range`
+
+- **Type:** Application Function
+- **Parameters:**
+  - `path` (`str`): Relative path from `repo_root` to the source file. REQUIRED
+  - `start_line` (`int`): First line to read (1-indexed). REQUIRED
+  - `end_line` (`int`): Last line to read (inclusive). REQUIRED
+- **Returns:** `FileRangeResult` — `{"path": str, "start_line": int, "end_line": int, "lines": list[str], "total_lines": int, "hash": str}`
+- **Constraints:**
+  - Read-only — cannot modify the file
+  - Maximum range: 500 lines per call
+  - Path must resolve inside `repo_root` — traversal sequences rejected
+  - Returns the SHA-256 of the full file (not just the range) in `hash`
+- **Errors:**
+  - `PathEscapeError`: Resolved path is outside `repo_root`
+  - `FileNotFound`: File does not exist at the resolved path
+  - `RangeExceeded`: `end_line - start_line + 1 > 500`
+  - `InvalidRange`: `start_line < 1`, `end_line < start_line`, or `end_line > total_lines`
+- **Used in:** Step 1 (path/symbol verification)
+
+---
+
+### `resolve_review_policy`
+
+- **Type:** Application Function
+- **Parameters:**
+  - `policy_id` (`str`): Registered policy name (e.g., `filesystem_review`, `code_file_review`). REQUIRED
+  - `version` (`int | None`): Specific version number. OPTIONAL — defaults to latest registered version
+- **Returns:** `ReviewPolicySpec` — `{"policy_id": str, "version": int, "hash": str, "rules": list[ReviewRule], "requires_judgment": bool, "max_correction_cycles": int, "allowed_correction_owners": list[str]}`
+- **Constraints:**
+  - Policy must be registered in the policy catalog — unregistered IDs rejected
+  - Returns the policy hash for integrity verification in subsequent calls
+  - `rules` contains the ordered list of deterministic checks and judgment criteria
+  - `requires_judgment` indicates whether this policy needs `run_judgment`
+- **Errors:**
+  - `PolicyNotFound`: No policy registered with this `policy_id`
+  - `VersionNotFound`: Requested `version` does not exist for this policy
+- **Used in:** Step 1, Review M-1
+
+---
+
+### `create_handoff_record`
+
+- **Type:** Application Function
+- **Parameters:**
+  - `task_id` (`str`): Task identity. REQUIRED
+  - `producer_agent` (`str`): Agent that produced the artifact (e.g., `discovery`, `researcher`). REQUIRED
+  - `consumer_agent` (`str`): Agent that will consume the artifact (e.g., `planner`, `auditor`). REQUIRED
+  - `artifact_ref` (`str`): Reference to the artifact being handed off. REQUIRED
+  - `artifact_hash` (`str`): SHA-256 of the artifact content. REQUIRED
+  - `policy_id` (`str`): Review Policy that governs this handoff. REQUIRED
+  - `source_checkpoint` (`str`): Source Checkpoint binding this handoff to a repo state. REQUIRED
+- **Returns:** `HandoffRecord` — `{"handoff_id": str, "task_id": str, "producer_agent": str, "consumer_agent": str, "artifact_ref": str, "artifact_hash": str, "policy_id": str, "source_checkpoint": str, "created_at": str}`
+- **Constraints:**
+  - Immutable — once created, a Handoff record cannot be modified or deleted
+  - `producer_agent` and `consumer_agent` must be registered agent names
+  - `artifact_hash` must match the actual hash of the artifact at `artifact_ref`
+  - One Handoff record per (task_id, artifact_ref, policy_id) — duplicates rejected
+- **Errors:**
+  - `DuplicateHandoff`: A Handoff already exists for this (task_id, artifact_ref, policy_id) tuple
+  - `InvalidAgent`: `producer_agent` or `consumer_agent` is not a registered agent name
+  - `HashMismatch`: `artifact_hash` does not match the stored artifact's computed hash
+  - `ArtifactNotFound`: No artifact exists at `artifact_ref`
+- **Used in:** Step 1, Review M-8
+
+---
+
+### `verify_handoff_refs`
+
+- **Type:** Application Function
+- **Parameters:**
+  - `handoff_id` (`str`): The Handoff record to verify. REQUIRED
+  - `task_id` (`str`): Expected task identity. REQUIRED
+  - `source_checkpoint` (`str`): Expected Source Checkpoint. REQUIRED
+  - `package_revision` (`int | None`): Expected package revision, if applicable. OPTIONAL
+- **Returns:** `RefVerification` — `{"verified": bool, "mismatches": list[{"field": str, "expected": str, "actual": str}]}`
+- **Constraints:**
+  - All referenced artifacts, facts, and receipts must belong to the same `task_id`
+  - All must share the same `source_checkpoint`
+  - If `package_revision` is provided, all must share that revision
+  - Does not modify any records — pure verification
+- **Errors:**
+  - `HandoffNotFound`: No Handoff record with this `handoff_id`
+  - `OrphanRef`: A referenced artifact, fact, or receipt does not exist in `task.db`
+- **Used in:** Step 1, Review M-2
+
+---
+
+### `run_review`
+
+- **Type:** Application Function
+- **Parameters:**
+  - `policy_id` (`str`): Review Policy governing this review. REQUIRED
+  - `rule_id` (`str`): Specific rule within the policy to execute. REQUIRED
+  - `artifact_ref` (`str`): Artifact to review. REQUIRED
+  - `context` (`dict`): Additional context — FACT rows, supplemental refs, path list. OPTIONAL — defaults to `{}`
+- **Returns:** `ReviewExecution` — `{"rule_id": str, "result": Literal["valid", "not_valid", "uncertainty"], "findings": list[Finding], "receipt_id": str, "execution": Literal["completed", "failed", "blocked"]}`
+- **Constraints:**
+  - Deterministic only — executes SQL queries, hash checks, schema validation, path verification
+  - MUST NOT invoke any model or `llm_step` — that is `run_judgment`'s role
+  - Each execution creates an immutable Receipt in `task.db`
+  - `findings` uses the Finding Grammar codes (e.g., `not_valid.contradicts_fact`)
+  - A `failed` execution means the check could not complete (missing data, DB error)
+- **Errors:**
+  - `PolicyNotFound`: `policy_id` is not registered
+  - `RuleNotFound`: `rule_id` does not exist in this policy
+  - `ArtifactNotFound`: `artifact_ref` does not resolve
+  - `ExecutionError`: Deterministic check raised an unexpected exception — returns `execution: "failed"`
+- **Used in:** Step 2, Review M-3
+
+---
+
+### `run_judgment`
+
+- **Type:** Application Function
+- **Parameters:**
+  - `policy_id` (`str`): Review Policy requiring model judgment. REQUIRED
+  - `rule_id` (`str`): Specific rule that needs interpretation. REQUIRED
+  - `artifact_ref` (`str`): Artifact to judge. REQUIRED
+  - `context` (`dict`): FACT rows, deterministic review results, supplemental refs. REQUIRED
+  - `prompt_template` (`str | None`): Override prompt template for this judgment. OPTIONAL — defaults to policy template
+- **Returns:** `ReviewJudgment` — `{"rule_id": str, "result": Literal["valid", "not_valid", "uncertainty"], "findings": list[Finding], "fact_refs": list[str], "reasoning": str, "model_id": str}`
+- **Constraints:**
+  - The ONLY Middleware tool that calls `llm_step` — one bounded call per invocation
+  - Read-only — cannot set release state, cannot write to `task.db` directly
+  - Must be called AFTER all deterministic `run_review` checks for this policy
+  - `findings` must use Finding Grammar codes — freeform text rejected
+  - `fact_refs` must resolve to existing FACT rows — unbound refs rejected
+  - Application validates the returned `ReviewJudgment` before accepting it
+- **Errors:**
+  - `PrematureJudgment`: Deterministic reviews for this policy have not all completed
+  - `InvalidFinding`: A finding code does not match the Finding Grammar
+  - `UnboundFactRef`: A `fact_ref` does not resolve to a stored FACT row
+  - `JudgmentValidationError`: Returned judgment violates schema (e.g., `valid` with findings, `not_valid` without findings)
+  - `ModelError`: `llm_step` call failed (timeout, rate limit, model error)
+- **Used in:** Step 3, Reviews M-4, M-5, M-6
+
+---
+
+### `persist_result`
+
+- **Type:** Application Function
+- **Parameters:**
+  - `handoff_id` (`str`): Handoff this result belongs to. REQUIRED
+  - `rule_id` (`str`): Rule this result resolves. REQUIRED
+  - `result` (`Literal["valid", "not_valid", "uncertainty"]`): Authoritative review result. REQUIRED
+  - `findings` (`list[Finding]`): Findings for `not_valid` or `uncertainty`. REQUIRED (may be empty for `valid`)
+  - `judgment_ref` (`str | None`): Reference to the `ReviewJudgment` if this came from `run_judgment`. OPTIONAL
+  - `receipt_id` (`str | None`): Reference to the `ReviewExecution` receipt if from `run_review`. OPTIONAL
+- **Returns:** `ReviewResult` — `{"result_id": str, "handoff_id": str, "rule_id": str, "result": str, "findings": list[Finding], "created_at": str}`
+- **Constraints:**
+  - Writes to `task.db` — creates an immutable Review Result record
+  - Exactly one of `judgment_ref` or `receipt_id` must be provided — a result must trace to either a judgment or a deterministic execution
+  - `valid` result must have zero findings
+  - `not_valid` result must have at least one finding
+  - `uncertainty` result must have at least one finding with `uncertainty.*` code or a missing FACT question
+  - Cannot overwrite an existing result for the same (handoff_id, rule_id) — create a new revision instead
+- **Errors:**
+  - `DuplicateResult`: A result already exists for this (handoff_id, rule_id) at this revision
+  - `InvalidResultFindings`: Finding count does not match result (e.g., `valid` with findings)
+  - `MissingSource`: Neither `judgment_ref` nor `receipt_id` provided
+  - `SourceNotFound`: Referenced judgment or receipt does not exist
+- **Used in:** Step 3, Reviews M-4, M-5, M-6, M-13
+
+---
+
+### `decide_handoff`
+
+- **Type:** Application Function
+- **Parameters:**
+  - `handoff_id` (`str`): Handoff to decide. REQUIRED
+  - `review_results` (`list[ReviewResult]`): All Review Results for this handoff. REQUIRED
+  - `open_fact_requests` (`list[str]`): IDs of unresolved FACT Requests. OPTIONAL — defaults to `[]`
+  - `open_objections` (`list[str]`): IDs of unresolved objections. OPTIONAL — defaults to `[]`
+- **Returns:** `HandoffDecision` — `{"handoff_id": str, "decision": Literal["release", "return_for_correction", "request_facts", "await_objection_resolution", "block"], "reason": str, "blocking_items": list[str]}`
+- **Constraints:**
+  - Strict precedence: `block` → `return_for_correction` → `request_facts` → `await_objection_resolution` → `release`
+  - Any `integrity_error.*` finding forces `block`
+  - Any `not_valid.*` finding forces `return_for_correction` (unless blocked)
+  - Any open FACT Request forces `request_facts` (unless blocked or correction pending)
+  - Any open objection forces `await_objection_resolution` (unless higher-priority item exists)
+  - `release` only when all results are `valid`, no open requests, no open objections
+  - `blocking_items` lists the IDs of all items preventing release
+- **Errors:**
+  - `HandoffNotFound`: No Handoff record with this `handoff_id`
+  - `IncompleteReviews`: Required reviews are missing from `review_results`
+  - `InvalidDecision`: Computed decision violates precedence rules (internal consistency check)
+- **Used in:** Step 6, Review M-7
+
+---
+
+### `route_remediation`
+
+- **Type:** Application Function
+- **Parameters:**
+  - `handoff_id` (`str`): Handoff the finding belongs to. REQUIRED
+  - `finding` (`Finding`): The finding to route. REQUIRED
+  - `policy_id` (`str`): Policy that produced this finding. REQUIRED
+- **Returns:** `RemediationRoute` — `{"finding_code": str, "owner_agent": str, "correction_type": Literal["revise_artifact", "add_fact", "clarify"], "max_correction_cycles": int, "cycles_used": int}`
+- **Constraints:**
+  - Owner must be in the policy's `allowed_correction_owners` list
+  - Route is determined by finding code prefix: `not_valid.*` → artifact owner, `uncertainty.missing_fact` → Discovery/Researcher
+  - Cannot route to self (Middleware is never a correction owner)
+  - Cannot route to Builder (Builder does not correct)
+- **Errors:**
+  - `NoAllowedOwner`: Finding code has no matching owner in the policy's correction owner list
+  - `SelfRouteViolation`: Attempted to route a finding to Middleware
+  - `BuilderRouteViolation`: Attempted to route a correction to Builder
+- **Used in:** Step 6
+
+---
+
+### `create_fact_request`
+
+- **Type:** Application Function
+- **Parameters:**
+  - `handoff_id` (`str`): Handoff this request belongs to. REQUIRED
+  - `question` (`str`): The specific factual question to answer. REQUIRED
+  - `domain` (`Literal["repo", "external"]`): Source domain — `repo` for Discovery, `external` for Researcher. REQUIRED
+  - `context_refs` (`list[str]`): References to artifacts or facts that motivate this question. OPTIONAL — defaults to `[]`
+- **Returns:** `FactRequest` — `{"request_id": str, "handoff_id": str, "question": str, "domain": str, "round": int, "created_at": str}`
+- **Constraints:**
+  - Maximum 2 rounds per unique (handoff_id, question, domain) triple
+  - `round` is auto-incremented — Application tracks the count
+  - Question must be specific and answerable — not a restatement of the finding
+  - FACT responses are supplemental input — they do not replace the primary artifact
+- **Errors:**
+  - `RoundLimitExceeded`: Already 2 rounds for this (handoff_id, question, domain)
+  - `DuplicateQuestion`: Identical question already open for this handoff and domain
+  - `HandoffNotFound`: No Handoff record with this `handoff_id`
+- **Used in:** Step 6, Review M-9
+
+---
+
+### `route_fact_request`
+
+- **Type:** Application Function
+- **Parameters:**
+  - `request_id` (`str`): The FACT Request to route. REQUIRED
+- **Returns:** `FactRoute` — `{"request_id": str, "target_agent": Literal["discovery", "researcher"], "domain": str, "status": Literal["routed", "pending"]}`
+- **Constraints:**
+  - `domain: "repo"` routes to Discovery; `domain: "external"` routes to Researcher
+  - Routing is deterministic — no model involvement
+  - Request must exist and not already be resolved
+- **Errors:**
+  - `RequestNotFound`: No FACT Request with this `request_id`
+  - `AlreadyResolved`: This FACT Request already has a response
+- **Used in:** Step 6
+
+---
+
+### `await_fact_response`
+
+- **Type:** Application Function
+- **Parameters:**
+  - `request_id` (`str`): The FACT Request to await. REQUIRED
+  - `timeout_seconds` (`int`): Maximum wait time. OPTIONAL — defaults to `300`
+- **Returns:** `FactResponse` — `{"request_id": str, "response": str | None, "facts": list[str], "status": Literal["responded", "timeout", "not_found"], "responded_by": str | None}`
+- **Constraints:**
+  - Blocking call — waits until response arrives or timeout
+  - Response is supplemental — does not replace the primary artifact
+  - New facts from the response are stored as FACT rows with `source: "fact_request"`
+  - If the response agent cannot answer, `status: "responded"` with empty `facts`
+- **Errors:**
+  - `RequestNotFound`: No FACT Request with this `request_id`
+  - `Timeout`: No response within `timeout_seconds`
+- **Used in:** Step 6, Step 7
+
+---
+
+### `create_objection_batch`
+
+- **Type:** Application Function
+- **Parameters:**
+  - `handoff_id` (`str`): Handoff these objections belong to. REQUIRED
+  - `objections` (`list[Objection]`): List of objections to bundle. Each has `finding_code` (`str`), `summary` (`str`), `support_type` (`Literal["error", "failure_analysis", "compatible_evaluation", "supported_fact_reference"]`), `support_ref` (`str`). REQUIRED
+- **Returns:** `ObjectionBatch` — `{"batch_id": str, "handoff_id": str, "objections": list[{"objection_id": str, "finding_code": str, "state": Literal["await_user_approval"]}], "created_at": str}`
+- **Constraints:**
+  - Every objection must have exactly one `support_type` and one `support_ref`
+  - `support_ref` must resolve to an existing row in `task.db` (Receipt, FACT, or evaluation result)
+  - All objections in a batch start in state `await_user_approval`
+  - Only the user can resolve or withdraw objections — not Middleware, not any agent
+  - Batch is bundled for one user interaction — avoids N separate approval requests
+- **Errors:**
+  - `EmptyBatch`: `objections` list is empty
+  - `InvalidSupport`: `support_type` is not one of the four allowed values
+  - `SupportRefNotFound`: `support_ref` does not resolve to a stored row
+  - `DuplicateObjection`: An objection with the same `finding_code` already exists for this handoff
+- **Used in:** Step 6
+
+---
+
+### `persist_release_receipt`
+
+- **Type:** Application Function
+- **Parameters:**
+  - `handoff_id` (`str`): Handoff to release. REQUIRED
+  - `review_result_ids` (`list[str]`): IDs of all Review Results that must be `valid`. REQUIRED
+  - `package_revision` (`int`): Package revision being released. REQUIRED
+  - `package_sha256` (`str`): Digest of the released package. REQUIRED
+- **Returns:** `ReleaseReceipt` — `{"receipt_id": str, "handoff_id": str, "package_revision": int, "package_sha256": str, "review_result_ids": list[str], "created_at": str}`
+- **Constraints:**
+  - MUST NOT be called until every required review for this handoff is `valid`
+  - Every ID in `review_result_ids` must exist and have `result: "valid"`
+  - `package_sha256` must match the digest from `calculate_digest`
+  - Immutable — once created, a Release Receipt cannot be modified or deleted
+  - Creates the authoritative proof that the handoff passed all reviews
+- **Errors:**
+  - `IncompleteReviews`: One or more required reviews are not `valid`
+  - `ResultNotFound`: A `review_result_id` does not exist
+  - `ResultNotValid`: A referenced Review Result has `result` other than `valid`
+  - `HashMismatch`: `package_sha256` does not match the computed digest
+  - `PrematureRelease`: Open FACT Requests, objections, or corrections still pending
+- **Used in:** Step 8, Review M-13
+
+---
+
+### `verify_all`
+
+- **Type:** Application Function
+- **Parameters:**
+  - `task_id` (`str`): Task to verify. REQUIRED
+  - `package_revision` (`int`): Package revision to verify. REQUIRED
+  - `package_sha256` (`str`): Expected package digest. REQUIRED
+- **Returns:** `VerificationResult` — `{"verified": bool, "checks": list[{"check": str, "passed": bool, "detail": str}], "missing": list[str]}`
+- **Constraints:**
+  - Pre-approval validation — runs before `persist_release_receipt`
+  - Checks all required reviews completed and `valid`
+  - Checks all action artifacts present and hashes match
+  - Checks no orphan refs, no unresolved findings, no open FACT Requests
+  - Checks package hash matches `package_sha256`
+  - Read-only — does not modify any records
+- **Errors:**
+  - `TaskNotFound`: No task with this `task_id`
+  - `PackageNotFound`: No package at this `revision` for the task
+  - `HashMismatch`: `package_sha256` does not match the stored package
+- **Used in:** Step 8
+
+---
+
+### `calculate_digest`
+
+- **Type:** Application Function
+- **Parameters:**
+  - `task_id` (`str`): Task owning the package. REQUIRED
+  - `package_revision` (`int`): Revision to digest. REQUIRED
+- **Returns:** `DigestResult` — `{"package_sha256": str, "canonical_json": str, "byte_size": int}`
+- **Constraints:**
+  - Computes SHA-256 from canonical JSON serialization (sorted keys, no whitespace variance)
+  - Deterministic — same package content always produces the same digest
+  - `canonical_json` is the exact string that was hashed (for auditability)
+- **Errors:**
+  - `TaskNotFound`: No task with this `task_id`
+  - `PackageNotFound`: No package at this `revision`
+  - `SerializationError`: Package content cannot be serialized to canonical JSON
+- **Used in:** Step 8
+
+---
+
+### `run_preflight`
+
+- **Type:** Application Function
+- **Parameters:**
+  - `task_id` (`str`): Task to preflight. REQUIRED
+  - `package_revision` (`int`): Revision to check. REQUIRED
+  - `package_sha256` (`str`): Expected digest. REQUIRED
+  - `source_checkpoint` (`str`): Expected Source Checkpoint. REQUIRED
+- **Returns:** `PreflightResult` — `{"ready": bool, "checks": list[{"check": str, "passed": bool, "detail": str}], "blockers": list[str]}`
+- **Constraints:**
+  - Final gate before User Approval — runs after `verify_all` and `calculate_digest`
+  - Verifies: package exists, hash matches, checkpoint matches, all paths valid, all actions present, attempt/timeout limits not exceeded
+  - Read-only — does not modify any records
+  - `blockers` lists human-readable reasons if `ready: false`
+- **Errors:**
+  - `TaskNotFound`: No task with this `task_id`
+  - `PackageNotFound`: No package at this `revision`
+  - `HashMismatch`: `package_sha256` does not match
+  - `CheckpointMismatch`: `source_checkpoint` does not match the package's bound checkpoint
+- **Used in:** Step 8
+
+---
+
+### `validate_patch`
+
+- **Type:** Application Function
+- **Parameters:**
+  - `patch_id` (`str`): Identifier of the Host patch to validate. REQUIRED
+  - `patch_type` (`str`): Patch type from the allowlist (e.g., `rebuild_index`, `reformat_json`). REQUIRED
+  - `patch_content` (`dict`): The patch payload. REQUIRED
+- **Returns:** `PatchValidation` — `{"valid": bool, "patch_id": str, "patch_type": str, "reason": str | None}`
+- **Constraints:**
+  - `patch_type` must be on the registered allowlist — custom or unknown types rejected
+  - Patches are Host-only and deterministic — never model-written text
+  - Validates that `patch_content` matches the expected schema for `patch_type`
+  - Does not apply the patch — only validates it
+- **Errors:**
+  - `UnknownPatchType`: `patch_type` is not on the registered allowlist
+  - `PatchSchemaError`: `patch_content` does not match the schema for this `patch_type`
+  - `PatchNotDeterministic`: Patch contains non-deterministic elements (e.g., timestamps, random values)
+- **Used in:** Step 7, Review M-12
+
+---
+
+### `run_gap_analysis`
+
+- **Type:** Application Function
+- **Parameters:**
+  - `task_id` (`str`): Task to analyze. REQUIRED
+  - `handoff_id` (`str | None`): Specific handoff to analyze. OPTIONAL — defaults to all handoffs for the task
+  - `include_orphans` (`bool`): Check for orphan refs (refs to nonexistent rows). OPTIONAL — defaults to `true`
+- **Returns:** `GapAnalysis` — `{"gaps": list[{"type": Literal["missing_review", "unresolved_finding", "orphan_ref", "open_fact_request", "incomplete_coverage"], "detail": str, "ref": str}], "gap_count": int}`
+- **Constraints:**
+  - Cross-artifact scan — checks reviews, findings, refs, FACT Requests across all artifacts
+  - Read-only — does not create or modify any records
+  - `gap_count: 0` means the handoff/task is gap-free
+  - Orphan ref detection checks both directions: refs pointing to missing rows and rows with no inbound refs
+- **Errors:**
+  - `TaskNotFound`: No task with this `task_id`
+  - `HandoffNotFound`: Specified `handoff_id` does not exist
+- **Used in:** Step 5, Review M-11
+
+---
+
+### `run_adversarial_review`
+
+- **Type:** Application Function
+- **Parameters:**
+  - `policy_id` (`str`): Review Policy to test. REQUIRED
+  - `seeded_defects` (`list[SeededDefect]`): Defects to inject. Each has `defect_id` (`str`), `severity` (`Literal["critical", "major", "minor"]`), `location` (`str`), `description` (`str`). REQUIRED
+  - `clean_artifact_ref` (`str`): Reference to a known-good artifact for false-positive check. REQUIRED
+- **Returns:** `AdversarialResult` — `{"defects_caught": list[str], "defects_missed": list[str], "false_positives": list[str], "clean_result": Literal["valid", "not_valid", "uncertainty"], "passed": bool}`
+- **Constraints:**
+  - Every seeded defect with `severity: "critical"` MUST be caught — `passed: false` otherwise
+  - Clean artifact must return `valid` — any finding on clean artifact is a false positive
+  - `passed: true` only when all critical defects caught AND clean artifact is `valid`
+  - Results recorded as Receipts in `task.db`
+  - Does not modify the original artifact — works on copies with injected defects
+- **Errors:**
+  - `PolicyNotFound`: `policy_id` is not registered
+  - `EmptyDefectList`: `seeded_defects` is empty
+  - `ArtifactNotFound`: `clean_artifact_ref` does not resolve
+  - `DefectInjectionError`: A seeded defect cannot be injected at the specified location
+- **Used in:** Step 4, Review M-10
+
+---
+
+### `sha256`
+
+- **Type:** Application Function
+- **Parameters:**
+  - `content` (`str | bytes`): Content to hash. Mutually exclusive with `path`. OPTIONAL
+  - `path` (`str`): File path to hash. Mutually exclusive with `content`. OPTIONAL
+- **Returns:** `HashResult` — `{"hex_digest": str, "byte_size": int}`
+- **Constraints:**
+  - Exactly one of `content` or `path` must be provided
+  - If `path` is provided, path must resolve inside `repo_root` — traversal sequences rejected
+  - Uses SHA-256 (hashlib) — deterministic, no salt
+  - Maximum input size: 50 MB
+- **Errors:**
+  - `NoInput`: Neither `content` nor `path` provided
+  - `AmbiguousInput`: Both `content` and `path` provided
+  - `PathEscapeError`: `path` resolves outside `repo_root`
+  - `FileNotFound`: `path` does not exist
+  - `InputTooLarge`: Content exceeds 50 MB
+- **Used in:** Step 1, Step 2, Step 8, Reviews M-1, M-2
+
+---
+
+### `validate_schema`
+
+- **Type:** Application Function
+- **Parameters:**
+  - `data` (`dict | list`): Data to validate. REQUIRED
+  - `schema` (`str`): Pydantic model name (e.g., `ReviewJudgment`, `HandoffRecord`, `Finding`). REQUIRED
+  - `strict` (`bool`): Use `extra="forbid"` mode. OPTIONAL — defaults to `true`
+- **Returns:** `ValidationResult` — `{"valid": bool, "errors": list[{"loc": list[str], "msg": str, "type": str}] | None}`
+- **Constraints:**
+  - `schema` must be a registered Pydantic model name — arbitrary class names rejected
+  - When `strict: true` (default), extra fields cause validation failure (`extra="forbid"`)
+  - Uses Pydantic v2 strict type coercion — `"123"` does not pass as `int`
+  - Returns structured errors with field path, message, and error type
+- **Errors:**
+  - `SchemaNotFound`: `schema` does not match any registered Pydantic model
+  - `SerializationError`: `data` cannot be deserialized for validation
+- **Used in:** Step 1, Step 2, Step 3, Reviews M-4, M-5, M-6
+
+---
+
 ## Steps
 
 ### Step 1: Load the policy and inputs
