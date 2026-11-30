@@ -99,6 +99,10 @@ Planner is **model-heavy, tool-light**. Its work is writing requirements, decisi
 | LangChain / LangGraph | Possible | Could model the gap-scan loop as a LangGraph cycle. But it's a simple while loop over SQL queries — framework overhead is not justified. |
 | Anthropic Claude SDK (direct) | Works | Structured output maps to tool_use. Good fit if switching providers. |
 
+**Session pattern:** Stateful `ClaudeSDKClient` — Planner's gap-scan-fix-recheck loop may span many turns. Use `ClaudeAgentOptions.resume` if context is compacted mid-loop.
+
+**Memory:** Use `memory_20250818` to track package progress across sessions. Record which sections are complete, which gap scans passed, and current revision. Pattern: progress log + feature checklist (from Anthropic's multi-session development pattern).
+
 **Recommendation:** Keep on direct OpenAI-compatible calls. The gap-scan loop is a Python while loop, not a framework graph.
 
 ## Forbidden

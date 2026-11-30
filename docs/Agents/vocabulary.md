@@ -160,6 +160,68 @@ These terms match SDK/market practice or are unambiguous. Do not rename them.
 
 ---
 
+## SDK Infrastructure (from Anthropic platform docs)
+
+### Tool Types (Anthropic-provided, use `type` field in `tools` array)
+
+| Tool type identifier | What it does | Breakdown use |
+|---|---|---|
+| `memory_20250818` | Client-side file ops (`view`, `create`, `str_replace`, `delete`, `rename`) in `/memories/` | Cross-session state: progress logs, cached indexes, review state |
+| `tool_search_tool_regex_20251119` | Regex search over tool catalog, returns `tool_reference` blocks | Middleware (24 tools) — `defer_loading` keeps context small |
+| `tool_search_tool_bm25_20251119` | Natural-language search over tool catalog | Same as regex variant, BM25 ranking |
+| `bash_20250611` | Persistent bash session, client-side execution | Discovery `scan_repo`, Builder `apply_file_action` |
+| `code_execution_20260120` | Server-side code container for PTC | Researcher multi-tool fan-out (conditional) |
+
+### Tool Properties
+
+| Property | Type | Purpose |
+|---|---|---|
+| `defer_loading` | `boolean` on tool definition | Tool loads only when discovered via tool search. Keep 3–5 frequent tools non-deferred. |
+| `eager_input_streaming` | Anthropic per-tool config | Stream large tool inputs before complete. Useful for Coder's `store_code_file`. |
+
+### Session Architecture (Claude Agent SDK)
+
+| Pattern | API | When to use |
+|---|---|---|
+| **Stateless query** | `query(prompt, options)` | Single-turn agents: Coder, Builder |
+| **Stateful client** | `ClaudeSDKClient(options)` context manager | Multi-turn agents: Researcher, Planner |
+| **Session resume** | `ClaudeAgentOptions.resume = session_id` | Continue interrupted work across context windows |
+| **Session fork** | `fork_session(session_id, up_to_message_id?)` | Branch from a checkpoint for adversarial review |
+
+### ClaudeAgentOptions (agent configuration)
+
+| Parameter | Purpose | Breakdown default |
+|---|---|---|
+| `model` | Model identifier | Per-agent config |
+| `allowed_tools` | Tools used freely without approval | Agent's tool table |
+| `setting_sources` | `[]` = self-contained agent | `[]` for all agents |
+| `system_prompt` | Agent contract (SKILL.md content) | Per-agent |
+| `cwd` | Working directory for file ops | `workspace_root` or sandbox |
+| `max_buffer_size` | Default 1MB; increase for large outputs | 10MB for Coder |
+| `resume` | Session ID to continue | For multi-session workflows |
+
+### Memory Store Architecture (Managed Agents)
+
+| Concept | Detail |
+|---|---|
+| **Memory store** | Named container for text files, mounted at `/mnt/memory/{store-name}` |
+| **Access levels** | `read_write` or `read_only` per store per session |
+| **Versioning** | Immutable versions tagged with originating session |
+| **Limit** | Up to 8 stores per session |
+| **Multi-store pattern** | Per-task store (read_write) + shared catalog store (read_only) |
+
+### PTC — Programmatic Tool Calling
+
+| Aspect | Detail |
+|---|---|
+| **What** | Claude writes code in a container that calls tools programmatically |
+| **Benefit** | Cuts model round trips — one code block replaces N tool calls |
+| **Container** | Server-side, persistent within session, data retained up to 30 days |
+| **Constraint** | Not eligible for zero data retention |
+| **Breakdown use** | Researcher fan-out (conditional — per Section 8.6 architecture) |
+
+---
+
 ## Flow Types (unchanged from confirmed paste)
 
 | Flow | Rule |

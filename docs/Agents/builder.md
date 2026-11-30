@@ -91,6 +91,10 @@ Builder is **zero model calls**. It applies authorized file mutations using `app
 | **Direct Python (no model SDK)** | **Best** | Builder does not call a model. It is `pathlib` + `sha256` + `sqlite3`. No SDK needed at all. |
 | Any model SDK | Wrong | Builder has no `llm_step`. Adding a model SDK creates a channel for unauthorized generation. |
 
+**Session pattern:** Not applicable — Builder is not an SDK agent. It is a Python function call.
+
+**Memory:** Not applicable — Builder has no cross-session state. Each run is authorized, executed, and recorded in one pass.
+
 **Recommendation:** Builder MUST NOT use any model SDK. It is a deterministic file-mutation executor. The architecture doc (Section 9.7) explicitly states Builder does not generate code. Using direct Python (pathlib, hashlib, sqlite3) enforces this structurally.
 
 ## Forbidden

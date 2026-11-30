@@ -78,7 +78,11 @@ Coder is **one model call, one tool call**. It receives a task, writes code, cal
 | LangChain / LangGraph | Overkill | No chain, no graph. One call. |
 | Anthropic Claude SDK (direct) | Works | `tool_use` for `store_code_file` maps directly. For large files, `eager_input_streaming` is an Anthropic-specific optimization. |
 
-**Recommendation:** Keep on direct OpenAI-compatible calls. If using Anthropic and files are large, consider `eager_input_streaming` on the `store_code_file` tool definition (provider config, not code change).
+**Session pattern:** Stateless `query()` — Coder receives one task, writes one file, done. No conversation history needed.
+
+**Buffer:** Set `ClaudeAgentOptions.max_buffer_size = 10 * 1024 * 1024` (10MB) for large file outputs. Default 1MB causes `Failed to decode JSON` on files > ~750KB.
+
+**Recommendation:** Keep on direct OpenAI-compatible calls. If using Anthropic and files are large, enable `eager_input_streaming` on the `store_code_file` tool definition (provider config, not code change).
 
 ## Forbidden
 

@@ -94,6 +94,10 @@ Auditor is **tool-heavy, model-light, read-only**. It reruns SQL reviews, checks
 | LangChain / LangGraph | Overkill | No chain or graph — it's a checklist of SQL queries and path checks. |
 | Anthropic Claude SDK (direct) | Works | Simple tool-use mapping. But Auditor barely uses the model. |
 
+**Session pattern:** Stateless `query()` — Auditor reviews one package revision per run. No conversation state to maintain.
+
+**Adversarial fork:** Use `fork_session(session_id, up_to_message_id)` to branch a session for seeded-defect evaluation — Auditor reviews the forked package independently, ensuring no context leakage from the original.
+
 **Recommendation:** Keep on direct OpenAI-compatible calls. Auditor's independence is enforced by `extra='forbid'` on the input model and read-only DB connections — this is Pydantic + sqlite3, not a framework concern.
 
 ## Forbidden

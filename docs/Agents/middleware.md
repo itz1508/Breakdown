@@ -150,6 +150,14 @@ Middleware is **zero model calls by default** (`background_host` flow). Model ju
 | Strands Agents SDK | Conditional | Strands middleware intercepts at `InvokeModelStage` and `ExecuteToolStage` — useful if integrating with Strands-based agents. But Breakdown Middleware is separate from Strands middleware. |
 | LangChain / LangGraph | No benefit | The review-route-correct loop is a simple state machine in Python. Framework adds weight. |
 
+**Tool search:** Middleware has 24 tools — the largest toolkit in the system. Use `tool_search_tool_regex_20251119` with `defer_loading: true` on specialized tools (`run_adversarial_review`, `run_gap_analysis`, `run_seeded_defects`, `validate_patch`, `run_preflight`). Keep `sql_query`, `read_artifact`, `run_review`, `persist_result`, `decide_handoff` non-deferred (the 5 most frequent).
+
+**Session pattern:** Stateful `ClaudeSDKClient` for policies that need `run_judgment`. Stateless for deterministic-only policies.
+
+**Memory:** Use `memory_20250818` for cross-session review state: which policies passed, which corrections are pending, current handoff decision. Pattern: one memory file per task + policy combination.
+
+**Multi-store pattern:** Per-task review state (read_write) + shared policy catalog (read_only) — matches the Managed Agents multi-store architecture.
+
 **Recommendation:** Keep Middleware as direct Python for deterministic policies (`background_host`). Use OpenAI-compatible `llm_step` only for the few policies that need model judgment. Do not confuse Breakdown Middleware with Strands Middleware — they are separate layers.
 
 ## Forbidden

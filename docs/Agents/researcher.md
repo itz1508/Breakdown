@@ -104,7 +104,13 @@ Researcher is **tool-heavy, multi-turn, adaptive**. It calls `web_fetch`, `regis
 | LangChain / LangGraph | Possible | The adaptive loop could map to a LangGraph state machine. But the loop logic is simple enough that the framework adds weight without benefit. |
 | Anthropic Claude SDK (direct) | Works | Tool-use loop maps directly. Good fit if switching providers. |
 
-**Recommendation:** Keep on direct OpenAI-compatible calls. The adaptive research loop is application-managed Python. PTC (Strands) only if qualified per Section 8.6 of the architecture.
+**Session pattern:** Stateful `ClaudeSDKClient` — Researcher follows leads across multiple turns. Use `ClaudeAgentOptions.resume` to continue interrupted research across context windows.
+
+**Memory:** Use `memory_20250818` to persist research progress. Record which questions are answered, which FACT rows exist, and where the budget stands. On context reset, `view /memories/research_progress_{task_id}.md` to resume without re-fetching.
+
+**PTC detail:** Programmatic Tool Calling (`code_execution_20260120`) lets Researcher fan out `web_fetch` + `registry_lookup` + `installed_version` in one code block instead of N model round trips. Conditional: PTC containers retain data up to 30 days (not ZDR-eligible). Use only when qualified per Section 8.6.
+
+**Recommendation:** Keep on direct OpenAI-compatible calls. The adaptive research loop is application-managed Python. PTC only if qualified per Section 8.6 of the architecture.
 
 ## Forbidden
 
