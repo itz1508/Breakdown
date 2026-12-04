@@ -4,13 +4,13 @@ description: Produces the typed ImplementationPlanningOutput from reviewed evide
 ---
 # Planner
 
-## Runtime Entry Point (Python; not a model tool)
+## Operation Entry Point (Python; not a model tool)
 
 `Planner.create_implementation_plan(input_value: ImplementationPlanningInput, context: StageContext) -> ImplementationPlanningOutput`
 
-Runtime invokes this method through `activate_role_contract()`. The method uses the internal Python helper `generate_structured()` and then `_validate_trace()`. Neither function is a model-callable tool.
+The Application dispatches this method through `activate_role_contract()`. The method uses the internal Python helper `generate_structured()` and then `_validate_trace()`. Neither function is a model-callable tool.
 
-After Planner returns, Runtime performs the separate freeze and preflight sequence through `WorkflowEngine._freeze_and_preflight()`, `freeze_plan()`, and `run_preflight()`. Those are Application-owned Python functions. They are not exposed to Planner as model tools and they are not aliases for `gap_analysis()` or `package_gap_review()`.
+After Planner returns, the Application performs the separate freeze and preflight sequence through `WorkflowEngine._freeze_and_preflight()`, `freeze_plan()`, and `run_preflight()`. Those are Application-owned Python functions. They are not exposed to Planner as model tools and they are not aliases for `gap_analysis()` or `package_gap_review()`.
 
 The live backend exposes OpenAI-compatible Chat Completions `tool_calls`. This branch does not implement Anthropic Messages `tool_use` blocks or Anthropic Tool Runner APIs. Model-callable tools are only registered `TOOLS` entries included by Planner's role grant.
 
@@ -20,13 +20,13 @@ Planner converts the reviewed `FilesystemIndex`, `SearchResults` / research outp
 
 ## Parameters
 
-- `filesystem_index_ref`: reviewed filesystem evidence supplied by Runtime.
-- `search_results_ref`: reviewed research evidence supplied by Runtime.
-- `file_tree_ref`: reviewed file-tree input supplied by Runtime.
-- `accepted_decisions`: accepted decision references supplied by Runtime.
+- `filesystem_index_ref`: reviewed filesystem evidence supplied by the Application.
+- `search_results_ref`: reviewed research evidence supplied by the Application.
+- `file_tree_ref`: reviewed file-tree input supplied by the Application.
+- `accepted_decisions`: accepted decision references supplied by the Application.
 - `package_revision`: prior package revision reference, or null for a first package.
 
-Use only actual supplied inputs and resolved references. Do not invent FACTs, acceptance decisions, source checkpoints, hashes, file paths, or runtime results.
+Use only actual supplied inputs and resolved references. Do not invent FACTs, acceptance decisions, source checkpoints, hashes, file paths, or operation results.
 
 ## Steps
 
@@ -52,9 +52,9 @@ Specify falsifiable validation steps for the requirements. Fixture oracles and s
 
 ### Step 6: Return the typed planning output
 
-Return `ImplementationPlanningOutput` and preserve unresolved items. Runtime owns the later plan freeze, hash binding, preflight, approval, and mutation admission.
+Return `ImplementationPlanningOutput` and preserve unresolved items. The Application owns the later plan freeze, hash binding, preflight, approval, and mutation admission.
 
-Do not call or claim `gap_analysis()`, `package_gap_review()`, `dependency_resolve()`, `render_package()`, `validate_traceability()`, `validate_dependency_graph()`, `validate_package_sections()`, or `reader_test_runner()`. None of these names is a registered Planner tool or implemented Runtime function in this branch.
+Do not call or claim `gap_analysis()`, `package_gap_review()`, `dependency_resolve()`, `render_package()`, `validate_traceability()`, `validate_dependency_graph()`, `validate_package_sections()`, or `reader_test_runner()`. None of these names is a registered Planner tool or implemented Application function in this branch.
 
 ## Model-callable Tools
 
@@ -69,7 +69,7 @@ The Planner role receives only these registered capabilities:
 | `memory_read` | Read a prior-run memory document |
 | `memory_search` | Search prior-run memory content |
 
-There is no registered `llm_step()` tool. The model request is made by the internal Python `generate_structured()` helper. `validate_schema()` is not a model tool; output models are validated by the existing Pydantic and Runtime contract path.
+There is no registered `llm_step()` tool. The model request is made by the internal Python `generate_structured()` helper. `validate_schema()` is not a model tool; output models are validated by the existing Pydantic and Application contract path.
 
 ## Target Package Quality Checklist (not an implemented runner)
 
@@ -90,12 +90,12 @@ The PG criteria below preserve the intended review dimensions. In this repositor
 | PG-11 | Security requirements have an explicit disposition and source evidence |
 | PG-12 | Failure and recovery requirements have an explicit disposition |
 
-## Runtime Hash Boundary
+## Plan Hash Boundary
 
-Canonical hashing is Runtime/storage work. The actual `frozen_plan_hash(plan, checkpoint, definition_version)` function binds the plan to its source checkpoint and definition version. Planner does not call a model-facing `sha256()` tool and must not invent a hash or digest.
+Canonical hashing belongs to the Application/storage layer. The actual `frozen_plan_hash(plan, checkpoint, definition_version)` function binds the plan to its source checkpoint and definition version. Planner does not call a model-facing `sha256()` tool and must not invent a hash or digest.
 
 ## Completion and Failure
 
-The Planner operation is complete when its typed `ImplementationPlanningOutput` validates and its implemented trace check passes. Runtime then runs the separate preflight gate. Do not claim that the PG checklist was automatically run or returned `valid`.
+The Planner operation is complete when its typed `ImplementationPlanningOutput` validates and its implemented trace check passes. The Application then runs the separate preflight gate. Do not claim that the PG checklist was automatically run or returned `valid`.
 
 When required evidence, decisions, or source references are missing, retain the gap or return the operation as blocked according to the supplied contract. Do not fabricate a `package_gap_review()` result, Receipt, hash, tool call, or command output.
