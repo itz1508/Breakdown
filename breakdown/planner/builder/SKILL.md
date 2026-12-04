@@ -38,7 +38,7 @@ These are the concrete names currently present in this branch. They are implemen
 | `read()` | The registered `source_read` / `memory_read` capabilities and `MemoryStore.read(...)` provide read operations within their defined scopes. |
 | `write()` | `MemoryStore.write(...)` appends an immutable memory revision. This is Application-side storage, not a Builder model tool. |
 
-Checkpoint capture is a specific operation implemented by `capture_source_checkpoint(root)`; it is not a reason to introduce a compound `check_point()` name into the basic vocabulary. No generic plan-execution function is currently implemented. The model-backed Builder path is not a compliant substitute. Do not claim an operation ran until its actual implementation returns a result.
+Checkpoint capture is a specific operation implemented by `capture_source_checkpoint(root)`; it remains a concrete implementation detail under the simpler operation vocabulary. No generic plan-execution function is currently implemented. The model-backed Builder path is not a compliant substitute. Do not claim an operation ran until its actual implementation returns a result.
 
 ## Application Capability and Proof Boundary
 
