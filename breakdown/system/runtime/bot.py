@@ -73,6 +73,7 @@ class BreakdownBot:
         self.memory = MemoryStore(state_root)
         self._sync_runner: asyncio.Runner | None = None
         self._async_mode_used = False
+        self._async_loop: asyncio.AbstractEventLoop | None = None
 
     @classmethod
     def from_settings(
@@ -193,6 +194,11 @@ class BreakdownBot:
     def _claim_async_mode(self) -> None:
         if self._sync_runner is not None:
             raise RuntimeError("do not mix sync and async APIs on one bot instance")
+        current_loop = asyncio.get_running_loop()
+        if self._async_loop is None:
+            self._async_loop = current_loop
+        elif self._async_loop is not current_loop:
+            raise RuntimeError("an async bot instance must stay on its original event loop")
         self._async_mode_used = True
 
     def _get_sync_runner(self) -> asyncio.Runner:
@@ -234,9 +240,12 @@ class BreakdownBot:
             self._sync_runner = None
 
     async def aclose(self) -> None:
-        """Asynchronously close resources; use close() for a sync-runner bot."""
+        """Asynchronously close resources on the event loop that owns their clients."""
         if self._sync_runner is not None:
             raise RuntimeError("this bot used the synchronous API; call close() outside the event loop")
+        current_loop = asyncio.get_running_loop()
+        if self._async_loop is not None and self._async_loop is not current_loop:
+            raise RuntimeError("aclose() must run on the bot's original event loop")
         await self.runtime.aclose()
 
     def __enter__(self) -> BreakdownBot:
