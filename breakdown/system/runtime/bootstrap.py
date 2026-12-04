@@ -209,9 +209,9 @@ class Runtime:
                 if hasattr(backend, "aclose"):
                     await backend.aclose()
                 elif hasattr(backend, "close"):
-                    backend.close()
+                    await asyncio.to_thread(backend.close)
         finally:
-            self.lock.release()
+            await asyncio.to_thread(self.lock.release)
 
 
 def build_runtime(
