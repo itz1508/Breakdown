@@ -28,6 +28,7 @@ from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ValidationError
+from breakdown.system.runtime.async_io import run_blocking_io
 from breakdown.shared.models import (
     ArtifactRef,
     BuildExecutionInput,
@@ -319,7 +320,7 @@ class WorkflowEngine:
         self, request_text: str, *, user_identity: str, session_id: str | None = None
     ) -> RunRecord:
         """Async entrypoint; checkpoint traversal and local persistence are blocking I/O."""
-        return await asyncio.to_thread(
+        return await run_blocking_io(
             self.start_run, request_text, user_identity=user_identity, session_id=session_id
         )
 
@@ -338,7 +339,7 @@ class WorkflowEngine:
     async def aadvance(self, run_id: str) -> RunRecord:
         """Advance the run until it pauses at a decision or goes terminal."""
         while True:
-            loaded = await asyncio.to_thread(self.stores.runs.load, run_id)
+            loaded = await run_blocking_io(self.stores.runs.load, run_id)
             if loaded is None:
                 raise EngineError(f"run {run_id} not found")
             revision, record = loaded
@@ -358,30 +359,30 @@ class WorkflowEngine:
                 raise EngineError(f"run {run_id} has no current stage")
             contract = self.contracts.get(stage_id)
             if contract.kind is ContractKind.DECISION:
-                await asyncio.to_thread(
+                await run_blocking_io(
                     self.stores.events.emit,
                     EventType.STAGE_ENTERED,
                     run_id=run_id,
                     stage_id=stage_id,
                     attempt=record.stage_attempts.get(stage_id, 0) + 1,
                 )
-                await asyncio.to_thread(self.approvals.request_decision, run_id)
-                return await asyncio.to_thread(self._reload, run_id)
+                await run_blocking_io(self.approvals.request_decision, run_id)
+                return await run_blocking_io(self._reload, run_id)
             if contract.kind is ContractKind.DETERMINISTIC:
                 # Forward arrival at completion (only possible from build_execution)
                 # means success; failure/cancel routes set terminal_outcome explicitly.
-                return await asyncio.to_thread(
+                return await run_blocking_io(
                     self._complete_run, run_id, record.terminal_outcome or "success", record.reason
                 )
             violation = self._budget_violation(record.tokens_used, record.tool_calls_used)
             if violation is not None:
                 # cost_budget.on_exceeded: never start another stage once the budget
                 # (or the completion reserve) is exhausted.
-                await asyncio.to_thread(
+                await run_blocking_io(
                     self._route_budget_exhausted, run_id, revision, record, stage_id, violation
                 )
                 continue
-            await asyncio.to_thread(
+            await run_blocking_io(
                 self.stores.events.emit,
                 EventType.STAGE_ENTERED,
                 run_id=run_id,
@@ -393,15 +394,15 @@ class WorkflowEngine:
     async def _run_role_stage(
         self, run_id: str, revision: int, record: RunRecord, stage_id: str, contract: StageContract
     ) -> None:
-        input_value = await asyncio.to_thread(self._assemble_input, stage_id, record)
+        input_value = await run_blocking_io(self._assemble_input, stage_id, record)
         sandbox: Path | None = None
         approved_checkpoint: SourceCheckpoint | None = None
         if stage_id == "build_execution":
-            approved_checkpoint = await asyncio.to_thread(
+            approved_checkpoint = await run_blocking_io(
                 self._load_model, record, "approved_source_checkpoint", SourceCheckpoint
             )
-            sandbox = await asyncio.to_thread(self.stores.safety.create_sandbox, run_id, approved_checkpoint)
-        roles = await asyncio.to_thread(self.role_factory, sandbox)
+            sandbox = await run_blocking_io(self.stores.safety.create_sandbox, run_id, approved_checkpoint)
+        roles = await run_blocking_io(self.role_factory, sandbox)
         attempt = record.stage_attempts.get(stage_id, 0) + 1
         context = StageContext(
             run=RunRef(
@@ -418,7 +419,7 @@ class WorkflowEngine:
         try:
             result = await self._activate_with_timeout(contract, input_value, context, roles, stage.timeout_seconds)
         except TimeoutError:
-            await asyncio.to_thread(
+            await run_blocking_io(
                 self._handle_stage_failure,
                 run_id,
                 revision,
@@ -430,7 +431,7 @@ class WorkflowEngine:
             )
             return
         except ContractActivationError as exc:
-            await asyncio.to_thread(
+            await run_blocking_io(
                 self._handle_stage_failure,
                 run_id,
                 revision,
@@ -441,7 +442,7 @@ class WorkflowEngine:
             )
             return
         except Exception as exc:  # role lifecycle failure (backend/operation errors)
-            await asyncio.to_thread(
+            await run_blocking_io(
                 self._handle_stage_failure,
                 run_id,
                 revision,
@@ -456,10 +457,10 @@ class WorkflowEngine:
         tokens_used = record.tokens_used + (usage.input_tokens + usage.output_tokens if usage is not None else 0)
         tool_calls_used = record.tool_calls_used + (usage.tool_calls if usage is not None else 0)
         stage_usage = self._add_stage_usage(record.stage_usage, stage_id, usage)
-        await asyncio.to_thread(self._maybe_emit_cost_threshold, run_id, stage_id, tokens_before, tokens_used)
+        await run_blocking_io(self._maybe_emit_cost_threshold, run_id, stage_id, tokens_before, tokens_used)
         if result.criterion is CriterionResult.UNCERTAINTY and stage_id != "build_execution":
             # D27: uncertainty outside build routes to completion/failed without recovery.
-            await asyncio.to_thread(
+            await run_blocking_io(
                 self._handle_stage_failure,
                 run_id,
                 revision,
@@ -474,7 +475,7 @@ class WorkflowEngine:
             )
             return
         if result.criterion is not CriterionResult.VALID:
-            await asyncio.to_thread(
+            await run_blocking_io(
                 self._handle_stage_failure,
                 run_id,
                 revision,
@@ -489,9 +490,9 @@ class WorkflowEngine:
         produced = dict(record.produced_artifacts)
         for key, value in result.produces.items():
             model = value if isinstance(value, BaseModel) else StoredValue(value=value)
-            ref = await asyncio.to_thread(self._store, key, model, stage_id)
+            ref = await run_blocking_io(self._store, key, model, stage_id)
             produced[key] = ref
-            await asyncio.to_thread(
+            await run_blocking_io(
                 self.stores.events.emit,
                 EventType.ARTIFACT_PRODUCED,
                 run_id=run_id,
@@ -511,7 +512,7 @@ class WorkflowEngine:
             )
             if CriterionResult.UNCERTAINTY in criteria:
                 # Loopback edge: newly required path or plan contradiction.
-                await asyncio.to_thread(
+                await run_blocking_io(
                     self._loop_back_for_replanning,
                     run_id,
                     revision,
@@ -529,7 +530,7 @@ class WorkflowEngine:
                 stage_id, usage
             )
             if budget_detail is not None:
-                await asyncio.to_thread(
+                await run_blocking_io(
                     self._route_budget_exhausted,
                     run_id,
                     revision,
@@ -543,12 +544,12 @@ class WorkflowEngine:
                 )
                 return
         if stage_id == "implementation_planning" and failure_reason is None:
-            failure_reason = await asyncio.to_thread(self._freeze_and_preflight, run_id, stage_id, produced)
+            failure_reason = await run_blocking_io(self._freeze_and_preflight, run_id, stage_id, produced)
         if stage_id == "build_execution" and failure_reason is None:
             assert approved_checkpoint is not None
-            failure_reason = await asyncio.to_thread(self._post_build, run_id, produced, approved_checkpoint)
+            failure_reason = await run_blocking_io(self._post_build, run_id, produced, approved_checkpoint)
         if failure_reason is not None:
-            await asyncio.to_thread(
+            await run_blocking_io(
                 self._handle_stage_failure,
                 run_id,
                 revision,
@@ -561,7 +562,7 @@ class WorkflowEngine:
                 stage_usage=stage_usage,
             )
             return
-        await asyncio.to_thread(
+        await run_blocking_io(
             self.stores.events.emit,
             EventType.STAGE_COMPLETED,
             run_id=run_id,
@@ -574,7 +575,7 @@ class WorkflowEngine:
         next_stage = resolve_next_stage(self.definition, stage_id)
         if next_stage is None:
             raise EngineError(f"stage {stage_id} has no forward transition")
-        await asyncio.to_thread(
+        await run_blocking_io(
             self.stores.runs.update_run,
             record.model_copy(
                 update={
@@ -1176,7 +1177,7 @@ class WorkflowEngine:
         self, run_id: str, action: str, *, user_identity: str, reason: str = ""
     ) -> RunRecord:
         """Async decision operation; local approval and store I/O run off-loop."""
-        return await asyncio.to_thread(
+        return await run_blocking_io(
             self.record_decision, run_id, action, user_identity=user_identity, reason=reason
         )
 
@@ -1213,4 +1214,4 @@ class WorkflowEngine:
         self, run_id: str, *, reason: str, cancelled_by: Literal["user", "runtime"] = "user"
     ) -> RunRecord:
         """Async cancellation operation; checkpoint, artifact and SQLite I/O run off-loop."""
-        return await asyncio.to_thread(self.cancel, run_id, reason=reason, cancelled_by=cancelled_by)
+        return await run_blocking_io(self.cancel, run_id, reason=reason, cancelled_by=cancelled_by)
