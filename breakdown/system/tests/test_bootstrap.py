@@ -230,3 +230,107 @@ def test_binding_coverage_passes_with_complete_bindings(target_repo: Path, tmp_p
     )
     assert len(runtime.bindings.all()) == 3
     runtime.lock.release()
+
+
+
+def test_runtime_aclose_closes_a_shared_backend_client_once_and_releases_lock() -> None:
+    import asyncio
+
+    from breakdown.system.runtime.bootstrap import Runtime
+
+    class FakeLock:
+        released = False
+
+        def release(self) -> None:
+            self.released = True
+
+    class FakeClient:
+        def __init__(self) -> None:
+            self.close_calls = 0
+
+        async def aclose(self) -> None:
+            self.close_calls += 1
+
+    class FakeBackend:
+        def __init__(self, client: FakeClient) -> None:
+            self._client = client
+
+        async def aclose(self) -> None:
+            await self._client.aclose()
+
+    lock = FakeLock()
+    client = FakeClient()
+    runtime = Runtime(
+        engine=None,
+        stores=None,
+        approvals=None,
+        lock=lock,
+        definition=None,
+        contracts=None,
+        bindings=None,
+        settings=None,
+        role_backends={
+            "auditor": FakeBackend(client),
+            "researcher": FakeBackend(client),
+            "planner": FakeBackend(client),
+        },
+        coding_backend=FakeBackend(client),
+    )
+
+    asyncio.run(runtime.aclose())
+
+    assert client.close_calls == 1
+    assert lock.released
+
+
+def test_runtime_aclose_releases_lock_and_closes_remaining_resources_after_error() -> None:
+    import asyncio
+
+    from breakdown.system.runtime.bootstrap import Runtime
+
+    class FakeLock:
+        released = False
+
+        def release(self) -> None:
+            self.released = True
+
+    class FakeClient:
+        def __init__(self, *, fail: bool = False) -> None:
+            self.fail = fail
+            self.closed = False
+
+        async def aclose(self) -> None:
+            if self.fail:
+                raise RuntimeError("client close failed")
+            self.closed = True
+
+    class FakeBackend:
+        def __init__(self, client: FakeClient) -> None:
+            self._client = client
+
+        async def aclose(self) -> None:
+            await self._client.aclose()
+
+    lock = FakeLock()
+    failed_client = FakeClient(fail=True)
+    healthy_client = FakeClient()
+    runtime = Runtime(
+        engine=None,
+        stores=None,
+        approvals=None,
+        lock=lock,
+        definition=None,
+        contracts=None,
+        bindings=None,
+        settings=None,
+        role_backends={
+            "auditor": FakeBackend(failed_client),
+            "researcher": FakeBackend(healthy_client),
+        },
+    )
+
+    with pytest.raises(RuntimeError, match="client close failed"):
+        asyncio.run(runtime.aclose())
+
+    assert healthy_client.closed
+    assert lock.released

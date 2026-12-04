@@ -12,6 +12,7 @@ approved, validation-passing BackendBinding records.
 
 from __future__ import annotations
 
+import asyncio
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -180,23 +181,42 @@ class Runtime:
     coding_backend: Any | None = None
 
     def close(self) -> None:
-        """Synchronously release lockfile and close resources (D43)."""
+        """Synchronously release the lock; async backend resources require aclose()."""
         self.lock.release()
 
     async def aclose(self) -> None:
-        """Asynchronously close backend clients and release lockfile (D43)."""
-        if self.role_backends:
-            for b in self.role_backends.values():
-                if hasattr(b, "aclose"):
-                    await b.aclose()
-                elif hasattr(b, "close"):
-                    b.close()
+        """Close each unique backend resource once and always release the lock."""
+        backends = [*(self.role_backends or {}).values()]
         if self.coding_backend is not None:
-            if hasattr(self.coding_backend, "aclose"):
-                await self.coding_backend.aclose()
-            elif hasattr(self.coding_backend, "close"):
-                self.coding_backend.close()
-        self.lock.release()
+            backends.append(self.coding_backend)
+
+        closed_resources: set[int] = set()
+        first_error: Exception | None = None
+        try:
+            for backend in backends:
+                resource = getattr(backend, "_client", None)
+                if resource is None:
+                    resource = backend
+                resource_id = id(resource)
+                if resource_id in closed_resources:
+                    continue
+                closed_resources.add(resource_id)
+
+                try:
+                    close_async = getattr(backend, "aclose", None)
+                    close_sync = getattr(backend, "close", None)
+                    if callable(close_async):
+                        await close_async()
+                    elif callable(close_sync):
+                        close_sync()
+                except Exception as exc:
+                    if first_error is None:
+                        first_error = exc
+        finally:
+            self.lock.release()
+
+        if first_error is not None:
+            raise first_error
 
 
 def build_runtime(
