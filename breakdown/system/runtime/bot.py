@@ -72,6 +72,7 @@ class BreakdownBot:
         state_root = (self.settings.target_repo.resolve() / self.settings.state_root).resolve()
         self.memory = MemoryStore(state_root)
         self._sync_runner: asyncio.Runner | None = None
+        self._async_mode_used = False
 
     @classmethod
     def from_settings(
@@ -152,6 +153,7 @@ class BreakdownBot:
 
     async def aget_repo_baseline(self, repository_identity: str) -> BaselineMap | None:
         """Read cross-session memory without blocking the caller's event loop."""
+        self._async_mode_used = True
         return await asyncio.to_thread(get_baseline_map, self.memory, repository_identity)
 
     def _get_sync_runner(self) -> asyncio.Runner:
@@ -174,6 +176,8 @@ class BreakdownBot:
             pass
         else:
             raise RuntimeError("close() cannot run inside an event loop; await aclose() instead")
+        if self._async_mode_used:
+            raise RuntimeError("this bot used async methods; await aclose() instead")
 
         runner = self._sync_runner
         if runner is None:
@@ -254,6 +258,11 @@ class BreakdownBot:
         auto_approve: bool = False,
     ) -> AsyncIterator[BotEvent]:
         """Asynchronously stream events without blocking the caller's event loop."""
+        running_loop = asyncio.get_running_loop()
+        if self._sync_runner is None:
+            self._async_mode_used = True
+        elif self._sync_runner.get_loop() is not running_loop:
+            raise RuntimeError("do not mix sync and async APIs on one bot instance")
         intent = self.parse_intent(task)
 
         if run_id is None:
@@ -455,6 +464,7 @@ class BreakdownBot:
         reason: str = "",
     ) -> RunRecord:
         """Record a decision without blocking the caller's event loop."""
+        self._async_mode_used = True
         return await self.engine.arecord_decision(
             run_id,
             action=action,
