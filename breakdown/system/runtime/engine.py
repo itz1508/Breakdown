@@ -569,7 +569,7 @@ class WorkflowEngine:
             failure_reason = await run_blocking_io(self._freeze_and_preflight, run_id, stage_id, produced)
         if stage_id == "build_execution" and failure_reason is None:
             assert approved_checkpoint is not None
-            failure_reason = await self._post_build(run_id, produced, approved_checkpoint)
+            failure_reason = await self._post_build(run_id, produced, approved_checkpoint, sandbox=sandbox)
         if failure_reason is not None:
             await run_blocking_io(
                 self._handle_stage_failure,
