@@ -158,6 +158,7 @@ def test_sync_tool_handler_does_not_block_event_loop(monkeypatch: pytest.MonkeyP
     assert elapsed < 0.10
 
 
+
 def test_unauthorized_tool_request_rejected() -> None:
     import asyncio
 
