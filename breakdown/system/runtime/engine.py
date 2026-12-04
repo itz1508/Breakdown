@@ -319,10 +319,32 @@ class WorkflowEngine:
     async def astart_run(
         self, request_text: str, *, user_identity: str, session_id: str | None = None
     ) -> RunRecord:
-        """Async entrypoint; checkpoint traversal and local persistence are blocking I/O."""
-        return await run_blocking_io(
-            self.start_run, request_text, user_identity=user_identity, session_id=session_id
+        """Async entrypoint; cancellation terminalizes a run created during the request."""
+        worker = asyncio.create_task(
+            asyncio.to_thread(
+                self.start_run, request_text, user_identity=user_identity, session_id=session_id
+            )
         )
+        cancelled = False
+        while True:
+            try:
+                record = await asyncio.shield(worker)
+                break
+            except asyncio.CancelledError:
+                cancelled = True
+            except Exception as exc:
+                if cancelled:
+                    raise asyncio.CancelledError from exc
+                raise
+
+        if cancelled:
+            try:
+                await self.acancel(
+                    record.run_id, reason="run start cancelled by caller", cancelled_by="runtime"
+                )
+            finally:
+                raise asyncio.CancelledError
+        return record
 
     def advance(self, run_id: str) -> RunRecord:
         """Synchronous compatibility boundary for sync-only runtimes."""
