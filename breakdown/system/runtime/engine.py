@@ -269,6 +269,14 @@ class WorkflowEngine:
         self.runtime_kind = runtime_kind
         self._definition_digest = compute_definition_digest(definition.model_dump(mode="json"))
 
+    @staticmethod
+    def _require_sync_context(operation: str) -> None:
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        raise RuntimeError(f"{operation}() cannot run inside an event loop; await its async counterpart")
+
     def _reload(self, run_id: str) -> RunRecord:
         loaded = self.stores.runs.load(run_id)
         if loaded is None:
@@ -281,7 +289,8 @@ class WorkflowEngine:
         )
 
     def start_run(self, request_text: str, *, user_identity: str, session_id: str | None = None) -> RunRecord:
-        """Pin the definition triple, capture the source checkpoint, create the run."""
+        """Synchronous entrypoint for callers outside an event loop."""
+        self._require_sync_context("start_run")
         now = _utcnow()
         run_id = f"run-{secrets.token_hex(6)}"
         checkpoint = capture_source_checkpoint(self.stores.safety.target_root)
@@ -1153,12 +1162,24 @@ class WorkflowEngine:
                     store_baseline_map(memory, resp.baseline_map, run_id=run_id)
 
     def record_decision(self, run_id: str, action: str, *, user_identity: str, reason: str = "") -> RunRecord:
+        """Record a decision synchronously outside an event loop."""
+        self._require_sync_context("record_decision")
         outcome = self.approvals.record_decision(run_id, action, user_identity=user_identity, reason=reason)
         if outcome.terminal:
             return self._complete_run(run_id, outcome.terminal_outcome or "failed", outcome.reason)
         return self._reload(run_id)
 
+    async def arecord_decision(
+        self, run_id: str, action: str, *, user_identity: str, reason: str = ""
+    ) -> RunRecord:
+        """Async decision operation; local approval and store I/O run off-loop."""
+        return await asyncio.to_thread(
+            self.record_decision, run_id, action, user_identity=user_identity, reason=reason
+        )
+
     def cancel(self, run_id: str, *, reason: str, cancelled_by: Literal["user", "runtime"] = "user") -> RunRecord:
+        """Cancel synchronously outside an event loop."""
+        self._require_sync_context("cancel")
         loaded = self.stores.runs.load(run_id)
         if loaded is None:
             raise EngineError(f"run {run_id} not found")
@@ -1183,3 +1204,10 @@ class WorkflowEngine:
             expected_revision=revision,
         )
         return self._complete_run(run_id, "cancelled", reason)
+
+
+    async def acancel(
+        self, run_id: str, *, reason: str, cancelled_by: Literal["user", "runtime"] = "user"
+    ) -> RunRecord:
+        """Async cancellation operation; checkpoint, artifact and SQLite I/O run off-loop."""
+        return await asyncio.to_thread(self.cancel, run_id, reason=reason, cancelled_by=cancelled_by)
