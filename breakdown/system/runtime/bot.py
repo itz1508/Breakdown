@@ -71,6 +71,7 @@ class BreakdownBot:
         self.settings: Settings = runtime.settings
         state_root = (self.settings.target_repo.resolve() / self.settings.state_root).resolve()
         self.memory = MemoryStore(state_root)
+        self._sync_runner: asyncio.Runner | None = None
 
     @classmethod
     def from_settings(
@@ -129,12 +130,41 @@ class BreakdownBot:
         """Inspect cached baseline map in cross-session memory store."""
         return get_baseline_map(self.memory, repository_identity)
 
+    def _get_sync_runner(self) -> asyncio.Runner:
+        """Return the persistent event loop used by synchronous bot adapters."""
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+        else:
+            raise RuntimeError("synchronous bot methods cannot run inside an event loop; use their async counterparts")
+        if self._sync_runner is None:
+            self._sync_runner = asyncio.Runner()
+        return self._sync_runner
+
     def close(self) -> None:
-        """Release lockfile and close runtime resources (D43)."""
-        self.runtime.close()
+        """Close clients on the same loop used by synchronous bot operations."""
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+        else:
+            raise RuntimeError("close() cannot run inside an event loop; await aclose() instead")
+
+        runner = self._sync_runner
+        if runner is None:
+            self.runtime.close()
+            return
+        try:
+            runner.run(self.runtime.aclose())
+        finally:
+            runner.close()
+            self._sync_runner = None
 
     async def aclose(self) -> None:
-        """Asynchronously close backend clients and release lockfile (D43)."""
+        """Asynchronously close resources; use close() for a sync-runner bot."""
+        if self._sync_runner is not None:
+            raise RuntimeError("this bot used the synchronous API; call close() outside the event loop")
         await self.runtime.aclose()
 
     def __enter__(self) -> BreakdownBot:
@@ -179,16 +209,16 @@ class BreakdownBot:
         async def close_stream() -> None:
             await stream.aclose()
 
-        with asyncio.Runner() as runner:
-            try:
-                while True:
-                    has_event, event = runner.run(next_event())
-                    if not has_event:
-                        break
-                    assert event is not None
-                    yield event
-            finally:
-                runner.run(close_stream())
+        runner = self._get_sync_runner()
+        try:
+            while True:
+                has_event, event = runner.run(next_event())
+                if not has_event:
+                    break
+                assert event is not None
+                yield event
+        finally:
+            runner.run(close_stream())
 
     async def astream(
         self,
