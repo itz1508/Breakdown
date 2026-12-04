@@ -4,25 +4,25 @@ description: Reviews supplied research and implementation evidence and returns t
 ---
 # Auditor
 
-## Runtime Entry Points (Python; not model tools)
+## Operation Entry Points (Python; not model tools)
 
 `Auditor.create_research_proposal(input_value: ResearchProposalInput, context: StageContext) -> ResearchProposalOutput`
 
 `Auditor.review_research_findings(input_value: FindingsReviewInput, context: StageContext) -> FindingsReviewOutput`
 
-Runtime invokes these methods through `activate_role_contract()`. The methods use the internal Python helper `generate_structured()`. That helper and the role methods are Application-invoked Python functions, not model-callable tools.
+The Application dispatches these methods through `activate_role_contract()`. The methods use the internal Python helper `generate_structured()`. That helper and the role methods are Application-invoked Python functions, not model-callable tools.
 
 The live backend exposes OpenAI-compatible Chat Completions `tool_calls`. This branch does not implement Anthropic Messages `tool_use` blocks or Anthropic Tool Runner APIs. The model receives only registered entries from `TOOLS` that are present in Auditor's role grant.
 
 ## Responsibility
 
-Review the exact typed inputs supplied by Runtime. Preserve supporting evidence, contradictory evidence, uncertainty, and scope limitations. Do not modify repository files, choose implementation architecture, authorize mutation, or recommend an application workflow state.
+Review the exact typed inputs supplied by the Application. Preserve supporting evidence, contradictory evidence, uncertainty, and scope limitations. Do not modify repository files, choose implementation architecture, authorize mutation, or recommend an application workflow state.
 
 The current implementation returns `FindingsReviewOutput` from `review_research_findings()`. This branch does not define the separate `AuditFindings` type or a Middleware submission API described in later target-contract material. Do not report those as implemented outputs.
 
 ## Inputs
 
-Use the actual `ResearchProposalInput` or `FindingsReviewInput` and `StageContext` supplied by Runtime. Do not request, invent, or substitute another operation's private model conversation. Do not invent package revision references, FACT rows, Receipt IDs, query results, or artifact hashes.
+Use the actual `ResearchProposalInput` or `FindingsReviewInput` and `StageContext` supplied by the Application. Do not request, invent, or substitute another operation's private model conversation. Do not invent package revision references, FACT rows, Receipt IDs, query results, or artifact hashes.
 
 ## Model-callable Tools
 
@@ -38,9 +38,9 @@ The Auditor role receives only these registered capabilities:
 | `memory_search` | Search prior-run memory content |
 | `semantic_search` | Search the repository and configured knowledge index |
 
-The following names in earlier drafts are not registered Auditor tools or implemented runtime helpers in this branch: `sql_query()`, `scan_repo()`, `read_source_file_range()`, `path_allowed()`, `command_available()`, `run_seeded_defects()`, `review_scorers()`, and `llm_step()`. Do not call or claim results from them.
+The following names in earlier drafts are not registered Auditor tools or implemented Application helpers in this branch: `sql_query()`, `scan_repo()`, `read_source_file_range()`, `path_allowed()`, `command_available()`, `run_seeded_defects()`, `review_scorers()`, and `llm_step()`. Do not call or claim results from them.
 
-Pydantic model validation and Runtime artifact handling are Application responsibilities, not model-callable `validate_schema()` tools. Hashing is performed by the existing canonical storage utilities, not by a model-callable `sha256()` tool.
+Pydantic model validation and Application artifact handling are Application responsibilities, not model-callable `validate_schema()` tools. Hashing is performed by the existing canonical storage utilities, not by a model-callable `sha256()` tool.
 
 ## Evidence and Review Rules
 
