@@ -62,6 +62,18 @@ async def test_bot_astream_uses_async_engine(test_repo: Path) -> None:
     assert "approval_needed" in event_types
 
 
+async def test_bot_arun_returns_aggregate_result(test_repo: Path) -> None:
+    bot = BreakdownBot.from_settings(Settings(target_repo=test_repo), offline_demo=True)
+    try:
+        result = await bot.arun("go research subtract function", auto_approve=False)
+    finally:
+        await bot.aclose()
+
+    assert result.status == "awaiting_decision"
+    assert result.pending_approval == "research_approval"
+    assert any(event.event_type == "approval_needed" for event in result.events)
+
+
 def test_bot_run_pause_at_approval(test_repo: Path) -> None:
     settings = Settings(target_repo=test_repo)
     bot = BreakdownBot.from_settings(settings, offline_demo=True)
