@@ -10,18 +10,18 @@ build result.
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from breakdown.system.runtime.async_io import run_blocking_io
 from breakdown.shared.models import (
     CodingBackendResult,
     ExecutionResult,
     RoleBackendResponse,
     TokenUsage,
 )
+
+from breakdown.system.runtime.async_io import run_blocking_io
 
 
 class DemoBackendError(RuntimeError):
