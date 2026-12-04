@@ -42,7 +42,7 @@ def test_bot_parse_intent(test_repo: Path) -> None:
 
 
 async def test_bot_astream_uses_async_engine(test_repo: Path) -> None:
-    bot = BreakdownBot.from_settings(Settings(target_repo=test_repo), offline_demo=True)
+    bot = await BreakdownBot.afrom_settings(Settings(target_repo=test_repo), offline_demo=True)
 
     def reject_sync_advance(run_id: str):
         raise AssertionError("async stream must use WorkflowEngine.aadvance()")
@@ -64,7 +64,7 @@ async def test_bot_astream_uses_async_engine(test_repo: Path) -> None:
 
 
 async def test_bot_async_auto_approval_uses_async_decision(test_repo: Path) -> None:
-    bot = BreakdownBot.from_settings(Settings(target_repo=test_repo), offline_demo=True)
+    bot = await BreakdownBot.afrom_settings(Settings(target_repo=test_repo), offline_demo=True)
     original_arecord = bot.engine.arecord_decision
     async_calls = 0
 
@@ -89,7 +89,7 @@ async def test_bot_async_auto_approval_uses_async_decision(test_repo: Path) -> N
 
 
 async def test_sync_engine_entrypoints_reject_active_event_loop(test_repo: Path) -> None:
-    bot = BreakdownBot.from_settings(Settings(target_repo=test_repo), offline_demo=True)
+    bot = await BreakdownBot.afrom_settings(Settings(target_repo=test_repo), offline_demo=True)
     try:
         with pytest.raises(RuntimeError, match="start_run.*event loop"):
             bot.engine.start_run("request", user_identity="test")
