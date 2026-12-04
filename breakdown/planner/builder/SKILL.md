@@ -12,7 +12,7 @@ The established Builder target identifiers are `run_builder()`, `apply_file_acti
 
 ## Execution Names and Results
 
-Use the user-designated Application operation names: `exec()`, `exec_plan()`, `check_point()`, and `memory_store()`. Keep an execution result distinct from the operation that begins or performs the work.
+Use the user-designated operation names: `exec()` begins work on the continuing conversation/session; `exec_plan()` executes the accepted plan; `check_point()` captures a checkpoint; and `memory_store()` stores memory. Keep these operations separate from `SessionResult`, which is the execution output and telemetry record. A result is not the operation that begins work, and it is not a second workflow input.
 
 This branch does not define callable functions with those exact names. The concrete implementation currently available is:
 
