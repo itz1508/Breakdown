@@ -320,14 +320,9 @@ ROLE_TOOL_ALLOWLIST: Mapping[str, tuple[str, ...]] = {
         "memory_search",
         "semantic_search",
     ),
-    "researcher": (
-        "source_search",
-        "source_read",
-        "memory_list",
-        "memory_read",
-        "memory_search",
-        "semantic_search",
-    ),
+    # No external-source provider is configured for Researcher. Prior-run
+    # memory may supply context but is not independent external research proof.
+    "researcher": ("memory_list", "memory_read", "memory_search"),
     "coder": ("source_search", "source_read", "memory_list", "memory_read", "memory_search"),
     "planner": (
         "capability_inspect",
