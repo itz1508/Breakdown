@@ -200,7 +200,9 @@ class Runtime:
 
             for backend in backends:
                 # Role adapters can share one SDK client; close that resource once.
-                resource = getattr(backend, "_client", backend)
+                resource = getattr(backend, "_client", None)
+                if resource is None:
+                    resource = backend
                 resource_id = id(resource)
                 if resource_id in closed_resources:
                     continue
