@@ -324,12 +324,16 @@ class WorkflowEngine:
         )
 
     def advance(self, run_id: str) -> RunRecord:
-        """Synchronous compatibility boundary for callers outside an event loop."""
+        """Synchronous compatibility boundary for sync-only runtimes."""
         try:
             asyncio.get_running_loop()
         except RuntimeError:
-            return asyncio.run(self.aadvance(run_id))
-        raise RuntimeError("advance() cannot run inside an event loop; await aadvance() instead")
+            pass
+        else:
+            raise RuntimeError("advance() cannot run inside an event loop; await aadvance() instead")
+        if self.runtime_kind == "live_openai":
+            raise RuntimeError("live runtimes must use await aadvance() to preserve one event loop for AsyncOpenAI")
+        return asyncio.run(self.aadvance(run_id))
 
     async def aadvance(self, run_id: str) -> RunRecord:
         """Advance the run until it pauses at a decision or goes terminal."""
