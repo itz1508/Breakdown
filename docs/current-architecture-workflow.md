@@ -36,11 +36,11 @@ The Application exposes async workflow entrypoints `WorkflowEngine.astart_run()`
 
 Do not call `asyncio.run()` or create a second event loop from inside a coroutine. Use `await` for async operations. The synchronous entrypoint may own the event-loop boundary; application code already running in an event loop must call the async interfaces instead.
 
-The SQLite stores, local filesystem operations, checkpoint traversal, and subprocess-based verification remain synchronous libraries. When invoked from an async operation, blocking I/O is delegated with `asyncio.to_thread()`; CPU-only validation and deterministic transformations remain ordinary synchronous functions. Runtime shutdown also offloads synchronous client cleanup and lockfile I/O. Do not convert every function to `async def` without an actual awaitable I/O boundary.
+The SQLite stores, local filesystem operations, checkpoint traversal, and subprocess-based verification remain synchronous libraries. When invoked from an async operation, blocking I/O is delegated with `asyncio.to_thread()` or the cancellation-safe `run_blocking_io()` adapter. For side-effecting worker operations, `run_blocking_io()` waits for the worker to finish before propagating cancellation, so a write or store update is not left running after its caller has moved into failure handling. CPU-only validation and deterministic transformations remain ordinary synchronous functions. Runtime shutdown also offloads synchronous client cleanup and lockfile I/O. Do not convert every function to `async def` without an actual awaitable I/O boundary.
 
 Independent registered read-only tool calls may run concurrently with `asyncio.TaskGroup`. Validate every requested tool against the active grant before dispatch, await every dispatched call, and append results in the model's original call order. Do not apply this concurrency to Builder file mutations: confirmed mutation remains sequential and within the approved sandbox paths.
 
-Cancellation and stage timeouts must propagate through awaited operations. Do not swallow `asyncio.CancelledError`; release resources in `finally` blocks and keep uncompleted work from being reported as successful.
+Cancellation and stage timeouts must propagate through awaited operations. Cancelling `astart_run()` after run creation terminalizes that run as cancelled instead of leaving an unreachable live run; cancelling `afrom_settings()` waits for bootstrap to finish and closes the resulting runtime so its lock is released. Do not swallow `asyncio.CancelledError`; release resources in `finally` blocks and keep uncompleted work from being reported as successful.
 
 ## 4. Agent packages
 
