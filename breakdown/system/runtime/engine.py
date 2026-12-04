@@ -309,7 +309,7 @@ class WorkflowEngine:
     async def astart_run(
         self, request_text: str, *, user_identity: str, session_id: str | None = None
     ) -> RunRecord:
-        """Async entrypoint; source checkpointing and local persistence are blocking I/O."""
+        """Async entrypoint; checkpoint traversal and local persistence are blocking I/O."""
         return await asyncio.to_thread(
             self.start_run, request_text, user_identity=user_identity, session_id=session_id
         )
@@ -566,18 +566,6 @@ class WorkflowEngine:
             record.model_copy(
                 update={
                     "state": RunState.RUNNING,
-                    "current_stage": next_stage,
-                    "produced_artifacts": produced,
-                    "stage_attempts": attempts,
-                    "stage_usage": stage_usage,
-                    "tokens_used": tokens_used,
-                    "tool_calls_used": tool_calls_used,
-                }
-            ),
-            expected_revision=revision,
-        )
-
-               "state": RunState.RUNNING,
                     "current_stage": next_stage,
                     "produced_artifacts": produced,
                     "stage_attempts": attempts,
