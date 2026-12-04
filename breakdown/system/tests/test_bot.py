@@ -190,6 +190,24 @@ def test_bot_run_pause_at_approval(test_repo: Path) -> None:
     bot.close()
 
 
+def test_live_bot_from_settings_marks_live_runtime(test_repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from breakdown.system.runtime import bootstrap as bootstrap_module
+    from breakdown.system.runtime.demo import OfflineDemoCodingBackend, OfflineDemoRoleBackend
+
+    monkeypatch.setattr(
+        bootstrap_module,
+        "build_live_backends",
+        lambda settings: ({"auditor": OfflineDemoRoleBackend("live test")}, OfflineDemoCodingBackend("live test")),
+    )
+    bot = BreakdownBot.from_settings(Settings(target_repo=test_repo), offline_demo=False)
+    try:
+        assert bot.engine.runtime_kind == "live_openai"
+        with pytest.raises(RuntimeError, match="live runtimes must use await aadvance"):
+            bot.engine.advance("unused-run")
+    finally:
+        bot.close()
+
+
 def test_bot_close_before_live_execution_uses_cleanup_loop(test_repo: Path) -> None:
     bot = BreakdownBot.from_settings(Settings(target_repo=test_repo), offline_demo=True)
     bot.engine.runtime_kind = "live_openai"
