@@ -89,22 +89,18 @@ def _build_baseline_map(
 
 
 def _normalize_evidence(record: ResearchRecord) -> tuple[NormalizedEvidence, ...]:
-    """Normalize evidence records while strictly preserving provenance."""
-    if record.normalized_evidence:
-        return record.normalized_evidence
-    normalized: list[NormalizedEvidence] = []
-    for ev in record.evidence:
-        normalized.append(
-            NormalizedEvidence(
-                evidence_ref=ev.evidence_id,
-                normalized_form=ev.claim,
-                source_identity=ev.source_identity,
-                source_location=ev.source_location,
-                source_version=ev.source_version,
-                provenance_preserved=True,
-            )
+    """Derive normalized evidence from evidence records, never model-supplied summaries."""
+    return tuple(
+        NormalizedEvidence(
+            evidence_ref=ev.evidence_id,
+            normalized_form=ev.claim,
+            source_identity=ev.source_identity,
+            source_location=ev.source_location,
+            source_version=ev.source_version,
+            provenance_preserved=True,
         )
-    return tuple(normalized)
+        for ev in record.evidence
+    )
 
 
 class Researcher:
@@ -133,7 +129,7 @@ class Researcher:
 
         # Baseline mapping and evidence normalization ownership (D40)
         record = output.research_record
-        baseline_map = record.baseline_map or _build_baseline_map(
+        baseline_map = _build_baseline_map(
             input_value.source_checkpoint, getattr(self._tools, "root", None)
         )
         norm_evidence = _normalize_evidence(record)
@@ -152,16 +148,48 @@ class Researcher:
 def _validate_coverage(output: ResearchExecutionOutput, input_value: ResearchExecutionInput) -> None:
     record = output.research_record
     approved = {question.question_id for question in input_value.research_proposal.research_questions}
-    resolved = {question.question_id for question in record.resolved_questions}
-    unresolved = {question.question_id for question in record.unresolved_questions}
+    resolved_ids = [question.question_id for question in record.resolved_questions]
+    unresolved_ids = [question.question_id for question in record.unresolved_questions]
+    resolved = set(resolved_ids)
+    unresolved = set(unresolved_ids)
+
+    if len(resolved_ids) != len(resolved):
+        raise RoleOperationError("research output contains duplicate resolved question identifiers")
+    if len(unresolved_ids) != len(unresolved):
+        raise RoleOperationError("research output contains duplicate unresolved question identifiers")
+
+    unapproved = (resolved | unresolved) - approved
+    if unapproved:
+        raise RoleOperationError(f"research output contains unapproved questions: {sorted(unapproved)}")
+
     missing = approved - (resolved | unresolved)
     if missing:
         raise RoleOperationError(f"every approved question must be addressed; missing: {sorted(missing)}")
+
     overlap = resolved & unresolved
     if overlap:
         raise RoleOperationError(f"questions cannot be both resolved and unresolved: {sorted(overlap)}")
 
-    # Provenance check: every material claim carries provenance
+    evidence_ids = [ev.evidence_id for ev in record.evidence]
+    evidence_refs = set(evidence_ids)
+    if len(evidence_ids) != len(evidence_refs):
+        raise RoleOperationError("research output contains duplicate evidence identifiers")
+
+    for question in record.resolved_questions:
+        missing_refs = set(question.evidence_refs) - evidence_refs
+        if missing_refs:
+            raise RoleOperationError(
+                f"resolved question {question.question_id} references unknown evidence: {sorted(missing_refs)}"
+            )
+
+    for contradiction in record.contradictions:
+        missing_refs = set(contradiction.evidence_refs) - evidence_refs
+        if missing_refs:
+            raise RoleOperationError(
+                f"contradiction {contradiction.topic!r} references unknown evidence: {sorted(missing_refs)}"
+            )
+
+    # Required fields are also checked here for outputs constructed without normal Pydantic validation.
     for ev in record.evidence:
         if not ev.source_identity or not ev.source_location:
             raise RoleOperationError(

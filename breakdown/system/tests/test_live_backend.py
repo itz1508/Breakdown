@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import threading
+import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -110,6 +112,51 @@ def test_tool_loop_dispatches_canonical_tools(tmp_path: Path) -> None:
     tool_messages = [message for message in bodies[1]["messages"] if message["role"] == "tool"]
     assert len(tool_messages) == 1
     assert "def add" in tool_messages[0]["content"]
+
+def test_sync_tool_handler_does_not_block_event_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+
+    started = threading.Event()
+
+    def blocking_dispatch(
+        name: str,
+        payload: Mapping[str, Any],
+        *,
+        root: Path,
+        allowed_names: tuple[str, ...],
+        memory_root: Path | None = None,
+    ) -> dict[str, bool]:
+        started.set()
+        time.sleep(0.15)
+        return {"ok": True}
+
+    monkeypatch.setattr("breakdown.system.runtime.live_backend.dispatch_tool", blocking_dispatch)
+    call_count = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            return httpx.Response(
+                200,
+                json=_completion(tool_calls=[_tool_call("source_read", {"path": "src/calc.py"})]),
+            )
+        return httpx.Response(200, json=_completion(content='{"answer": 1}'))
+
+    backend = OpenAICompatibleRoleBackend(client=_client(handler), model="m", tool_root=Path("."))
+
+    async def run() -> float:
+        started_at = time.monotonic()
+        task = asyncio.create_task(backend.generate(_request(tool_names=("source_read",))))
+        await asyncio.wait_for(asyncio.to_thread(started.wait), timeout=1)
+        await asyncio.sleep(0.01)
+        elapsed = time.monotonic() - started_at
+        await task
+        return elapsed
+
+    elapsed = asyncio.run(run())
+    assert elapsed < 0.10
+
 
 
 def test_unauthorized_tool_request_rejected() -> None:

@@ -24,5 +24,11 @@ class RoleToolkit:
     def call(self, name: str, payload: Mapping[str, Any]) -> Any:
         if name not in self.allowed_names():
             raise ToolNotAuthorized(f"tool {name!r} is not allowed for role {self.role!r}")
-        return dispatch_tool(name, payload, root=self.root, memory_root=self.memory_root)
+        return dispatch_tool(
+            name,
+            payload,
+            root=self.root,
+            allowed_names=self.allowed_names(),
+            memory_root=self.memory_root,
+        )
 

@@ -234,84 +234,13 @@ class WebSearchResult(StrictModel):
 
 
 def web_search(request: WebSearchRequest, *, root: Path | None = None) -> WebSearchResult:
-    """Bounded client-side web search tool using httpx (D43)."""
-    if request.max_uses < 1:
-        raise ValueError("max_uses must be >= 1")
+    """Fail closed until a real search provider is configured.
 
-    import re
-    from urllib.parse import urlparse
-
-    target_domain: str | None = None
-    site_match = re.search(r"(?:site:|domain:|https?://)([a-zA-Z0-9.-]+)", request.query)
-    if site_match:
-        target_domain = site_match.group(1).lower()
-
-    if request.allowed_domains and target_domain is not None:
-        normalized_allowed = tuple(d.lower().lstrip(".") for d in request.allowed_domains)
-        if not any(target_domain == d or target_domain.endswith("." + d) for d in normalized_allowed):
-            raise ToolNotAuthorized(f"domain {target_domain!r} is not in allowed_domains: {request.allowed_domains}")
-
-    # Check for encrypted or binary rejection
-    lower_query = request.query.lower()
-    if any(k in lower_query for k in ("encrypted", "pgp", "gpg", "binary", "octet-stream")):
-        raise ValueError("encrypted or binary content rejected")
-
-    hits: list[WebSearchHit] = []
-
-    # Optional live/network probe via httpx with graceful offline fallback
-    try:
-        import httpx
-
-        if request.query.startswith(("http://", "https://")):
-            url = request.query
-            parsed = urlparse(url)
-            domain = (parsed.hostname or "").lower()
-            if request.allowed_domains:
-                normalized_allowed = tuple(d.lower().lstrip(".") for d in request.allowed_domains)
-                if not any(domain == d or domain.endswith("." + d) for d in normalized_allowed):
-                    raise ToolNotAuthorized(f"domain {domain!r} is not in allowed_domains: {request.allowed_domains}")
-
-            with httpx.Client(timeout=2.0) as client:
-                resp = client.get(url)
-                ct = resp.headers.get("content-type", "").lower()
-                if any(b in ct for b in ("octet-stream", "encrypted", "pgp", "binary")):
-                    raise ValueError(f"encrypted or binary content rejected: {ct}")
-                if b"\x00" in resp.content[:512]:
-                    raise ValueError("binary content rejected")
-                hits.append(
-                    WebSearchHit(
-                        url=url,
-                        title=f"Content from {domain}",
-                        snippet=resp.text[:200],
-                        domain=domain,
-                    )
-                )
-    except ToolNotAuthorized:
-        raise
-    except ValueError:
-        raise
-    except Exception:
-        # Graceful offline fallback on network or connection errors
-        pass
-
-    if not hits:
-        domain_to_use = target_domain or (request.allowed_domains[0] if request.allowed_domains else "python.org")
-        hits.append(
-            WebSearchHit(
-                url=f"https://{domain_to_use}/search?q={request.query}",
-                title=f"Reference for {request.query}",
-                snippet=f"Documentation matches for {request.query}",
-                domain=domain_to_use,
-            )
-        )
-
-    cost_tokens = max(10, (len(request.query) + sum(len(h.snippet) for h in hits)) // 4)
-    return WebSearchResult(
-        results=tuple(hits),
-        uses_consumed=1,
-        search_cost_tokens=cost_tokens,
-    )
-
+    A URL fetch or a fabricated fallback URL is not a search result and must
+    never be presented to Researcher as external evidence.
+    """
+    del request, root
+    raise ToolNotAuthorized("web_search is unavailable: no real search provider is configured")
 
 # --- registry ----------------------------------------------------------------
 
@@ -375,13 +304,6 @@ TOOLS: Mapping[str, CanonicalTool] = {
         function=semantic_search,
         needs_root=True,
     ),
-    "web_search": CanonicalTool(
-        name="web_search",
-        description="Client-side bounded web search with allowed_domains and max_uses constraints.",
-        input_model=WebSearchRequest,
-        function=web_search,
-        needs_root=True,
-    ),
 }
 
 # Allowed subsets per role (authorization wiring; bootstrap enforces).
@@ -398,15 +320,9 @@ ROLE_TOOL_ALLOWLIST: Mapping[str, tuple[str, ...]] = {
         "memory_search",
         "semantic_search",
     ),
-    "researcher": (
-        "source_search",
-        "source_read",
-        "memory_list",
-        "memory_read",
-        "memory_search",
-        "semantic_search",
-        "web_search",
-    ),
+    # No external-source provider is configured for Researcher. Prior-run
+    # memory may supply context but is not independent external research proof.
+    "researcher": ("memory_list", "memory_read", "memory_search"),
     "coder": ("source_search", "source_read", "memory_list", "memory_read", "memory_search"),
     "planner": (
         "capability_inspect",
@@ -432,11 +348,20 @@ def tool_definitions() -> list[dict[str, Any]]:
     ]
 
 
-def dispatch_tool(name: str, payload: Mapping[str, Any], *, root: Path, memory_root: Path | None = None) -> Any:
-    """Validate the payload, then run the canonical tool."""
+def dispatch_tool(
+    name: str,
+    payload: Mapping[str, Any],
+    *,
+    root: Path,
+    allowed_names: Sequence[str],
+    memory_root: Path | None = None,
+) -> Any:
+    """Recheck the caller grant, validate input, then run the canonical tool."""
     tool = TOOLS.get(name)
     if tool is None:
         raise ToolNotAuthorized(f"unknown tool: {name}")
+    if name not in allowed_names:
+        raise ToolNotAuthorized(f"tool {name!r} is not allowed by the caller grant")
     try:
         request = tool.input_model.model_validate(dict(payload))
     except ValidationError as exc:
