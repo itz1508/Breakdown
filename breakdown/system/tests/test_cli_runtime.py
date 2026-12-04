@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 import re
@@ -48,21 +47,6 @@ def test_build_runtime_creates_state_and_lockfile(tmp_path: Path) -> None:
     assert not (state_root / "lock").exists()
     runtime2 = build_runtime(settings, offline_demo=True, **_demo_backends())  # type: ignore[arg-type]
     runtime2.lock.release()
-
-
-def test_live_runtime_requires_async_close(tmp_path: Path) -> None:
-    settings = _settings(tmp_path)
-    runtime = build_runtime(
-        settings,
-        offline_demo=True,
-        runtime_kind="live_openai",
-        **_demo_backends(),
-    )  # type: ignore[arg-type]
-    try:
-        with pytest.raises(RuntimeError, match="await aclose"):
-            runtime.close()
-    finally:
-        asyncio.run(runtime.aclose())
 
 
 def test_lockfile_guard_force_takes_over_stale_lock(tmp_path: Path) -> None:

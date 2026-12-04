@@ -32,7 +32,6 @@ from breakdown.shared.models import (
     Settings,
     TokenUsage,
 )
-from breakdown.system.runtime.async_io import run_blocking_io
 from breakdown.system.tools.tools import TOOLS, dispatch_tool
 
 class LiveBackendError(RuntimeError):
@@ -202,29 +201,13 @@ class OpenAICompatibleRoleBackend:
                     ],
                 }
             )
-            calls = list(message.tool_calls)
-            for call in calls:
+            for call in message.tool_calls:
                 if call.function.name not in allowed:
                     raise LiveBackendError(f"model requested unauthorized tool {call.function.name!r}")
-
-            # Tool capabilities in TOOLS are read-only. Dispatch independent calls
-            # concurrently, then append results in provider order for deterministic
-            # conversation reconstruction.
-            results: list[str | None] = [None] * len(calls)
-
-            async def dispatch_one(index: int, call: Any) -> None:
-                results[index] = await asyncio.to_thread(
+                tool_calls_used += 1
+                result = await asyncio.to_thread(
                     self._dispatch, call.function.name, call.function.arguments, allowed
                 )
-
-            async with asyncio.TaskGroup() as group:
-                for index, call in enumerate(calls):
-                    group.create_task(dispatch_one(index, call))
-
-            tool_calls_used += len(calls)
-            for call, result in zip(calls, results, strict=True):
-                if result is None:
-                    raise LiveBackendError(f"tool dispatch returned no result for {call.function.name!r}")
                 messages.append(
                     {
                         "role": "tool",
@@ -338,19 +321,12 @@ class OpenAICompatibleCodingBackend:
     async def apply_task(self, request: CodingBackendRequest) -> CodingBackendResult:
         task = request.task
         sandbox = Path(request.sandbox_root)
-        sandbox_resolved = await asyncio.to_thread(sandbox.resolve)
+        sandbox_resolved = sandbox.resolve()
         approved = tuple(target.path for target in task.target_paths)
-        def read_current(path: str) -> str:
+        current: dict[str, str] = {}
+        for path in approved:
             file_path = sandbox / path
-            try:
-                return file_path.read_text(encoding="utf-8")
-            except FileNotFoundError:
-                return ""
-
-        current_values = await asyncio.gather(
-            *(asyncio.to_thread(read_current, path) for path in approved)
-        )
-        current = dict(zip(approved, current_values, strict=True))
+            current[path] = file_path.read_text(encoding="utf-8") if file_path.exists() else ""
         prompt = (
             "Apply exactly one approved build task inside the sandbox.\n"
             f"Task: {task.responsibility}\n"
@@ -416,7 +392,7 @@ class OpenAICompatibleCodingBackend:
                     reported_changed_paths=tuple(written),
                     usage=token_usage,
                 )
-            destination = await asyncio.to_thread((sandbox / path).resolve)
+            destination = (sandbox / path).resolve()
             if sandbox_resolved not in destination.parents:
                 return CodingBackendResult(
                     execution_result=ExecutionResult.FAILED,
@@ -424,8 +400,8 @@ class OpenAICompatibleCodingBackend:
                     reported_changed_paths=tuple(written),
                     usage=token_usage,
                 )
-            await run_blocking_io(destination.parent.mkdir, parents=True, exist_ok=True)
-            await run_blocking_io(destination.write_text, content, encoding="utf-8")
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_text(content, encoding="utf-8")
             written.append(path)
         if not written:
             return CodingBackendResult(

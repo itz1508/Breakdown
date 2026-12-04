@@ -18,7 +18,6 @@ in the ``.breakdown/`` store under the target repo, guarded by a lockfile.
 from __future__ import annotations
 
 import argparse
-import asyncio
 import sys
 from pathlib import Path
 from typing import Any
@@ -199,67 +198,46 @@ def _print_state(record: RunRecord) -> None:
 def _cmd_run(args: argparse.Namespace) -> int:
     settings = _settings_from_args(args)
     runtime = _build_runtime(args, settings, None, args.request)
-
-    async def _execute() -> int:
-        try:
-            record = await runtime.engine.astart_run(args.request, user_identity=args.user)
-            record = await runtime.engine.aadvance(record.run_id)
-            _print_state(record)
-            return 0
-        finally:
-            await runtime.aclose()
-
-    return asyncio.run(_execute())
+    try:
+        record = runtime.engine.start_run(args.request, user_identity=args.user)
+        record = runtime.engine.advance(record.run_id)
+        _print_state(record)
+        return 0
+    finally:
+        runtime.lock.release()
 
 
 def _cmd_resume(args: argparse.Namespace) -> int:
     settings = _settings_from_args(args)
     runtime = _build_runtime(args, settings, args.run_id, "")
-
-    async def _execute() -> int:
-        try:
-            record = await runtime.engine.aadvance(args.run_id)
-            _print_state(record)
-            return 0
-        finally:
-            await runtime.aclose()
-
-    return asyncio.run(_execute())
+    try:
+        record = runtime.engine.advance(args.run_id)
+        _print_state(record)
+        return 0
+    finally:
+        runtime.lock.release()
 
 
 def _cmd_decide(args: argparse.Namespace) -> int:
     settings = _settings_from_args(args)
     runtime = _build_runtime(args, settings, args.run_id, "")
-
-    async def _execute() -> int:
-        try:
-            record = await runtime.engine.arecord_decision(
-                args.run_id,
-                args.action,
-                user_identity=args.user,
-                reason=args.reason,
-            )
-            _print_state(record)
-            return 0
-        finally:
-            await runtime.aclose()
-
-    return asyncio.run(_execute())
+    try:
+        record = runtime.engine.record_decision(args.run_id, args.action, user_identity=args.user, reason=args.reason)
+        _print_state(record)
+        return 0
+    finally:
+        runtime.lock.release()
 
 
 def _cmd_cancel(args: argparse.Namespace) -> int:
     settings = _settings_from_args(args)
     runtime = _build_runtime(args, settings, args.run_id, "")
-
-    async def _execute() -> int:
-        try:
-            record = await runtime.engine.acancel(args.run_id, reason=args.reason or "cancelled via CLI")
-            _print_state(record)
-            return 0
-        finally:
-            await runtime.aclose()
-
-    return asyncio.run(_execute())
+    try:
+        record = runtime.engine.cancel(args.run_id, reason=args.reason or "cancelled via CLI")
+        _print_state(record)
+        return 0
+    finally:
+        runtime.lock.release()
 
 
 def _cmd_status(args: argparse.Namespace) -> int:
@@ -366,7 +344,7 @@ def _cmd_consolidate_memory(args: argparse.Namespace) -> int:
 
 
 def _cmd_bot(args: argparse.Namespace) -> int:
-    """Run task through BreakdownBot with async streaming or summarized output."""
+    """Run task through BreakdownBot with streaming or summarized output (D41)."""
     from breakdown.system.runtime.bot import BreakdownBot
 
     settings = _settings_from_args(args)
@@ -383,25 +361,22 @@ def _cmd_bot(args: argparse.Namespace) -> int:
     stream = getattr(args, "stream", False)
     auto_approve = getattr(args, "auto_approve", False)
 
-    async def _execute() -> int:
-        try:
-            if stream:
-                async for event in bot.astream(task_text, auto_approve=auto_approve):
-                    stage_part = f" [{event.stage_id}]" if event.stage_id else ""
-                    print(f"[{event.event_type}]{stage_part} {event.message}")
-                return 0
-
-            result = await bot.arun(task_text, auto_approve=auto_approve)
+    try:
+        if stream:
+            for event in bot.run_stream(task_text, auto_approve=auto_approve):
+                stage_part = f" [{event.stage_id}]" if event.stage_id else ""
+                print(f"[{event.event_type}]{stage_part} {event.message}")
+            return 0
+        else:
+            result = bot.run(task_text, auto_approve=auto_approve)
             print(f"bot status: {result.status}")
             print(f"run_id: {result.run_id}")
             if result.pending_approval:
                 print(f"pending approval: {result.pending_approval} (actions: {', '.join(result.allowed_actions)})")
             print(result.report_summary)
             return 0
-        finally:
-            await bot.aclose()
-
-    return asyncio.run(_execute())
+    finally:
+        bot.close()
 
 
 def main(argv: list[str] | None = None) -> int:
