@@ -12,6 +12,7 @@ approved, validation-passing BackendBinding records.
 
 from __future__ import annotations
 
+import asyncio
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -180,23 +181,37 @@ class Runtime:
     coding_backend: Any | None = None
 
     def close(self) -> None:
-        """Synchronously release lockfile and close resources (D43)."""
-        self.lock.release()
+        """Synchronous compatibility boundary for callers outside an event loop."""
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            with asyncio.Runner() as runner:
+                runner.run(self.aclose())
+            return
+        raise RuntimeError("close() cannot run inside an event loop; await aclose() instead")
 
     async def aclose(self) -> None:
-        """Asynchronously close backend clients and release lockfile (D43)."""
-        if self.role_backends:
-            for b in self.role_backends.values():
-                if hasattr(b, "aclose"):
-                    await b.aclose()
-                elif hasattr(b, "close"):
-                    b.close()
-        if self.coding_backend is not None:
-            if hasattr(self.coding_backend, "aclose"):
-                await self.coding_backend.aclose()
-            elif hasattr(self.coding_backend, "close"):
-                self.coding_backend.close()
-        self.lock.release()
+        """Close each unique backend client once and release the state lock."""
+        closed_resources: set[int] = set()
+        try:
+            backends = [*(self.role_backends or {}).values()]
+            if self.coding_backend is not None:
+                backends.append(self.coding_backend)
+
+            for backend in backends:
+                # Role adapters can share one SDK client; close that resource once.
+                resource = getattr(backend, "_client", backend)
+                resource_id = id(resource)
+                if resource_id in closed_resources:
+                    continue
+                closed_resources.add(resource_id)
+
+                if hasattr(backend, "aclose"):
+                    await backend.aclose()
+                elif hasattr(backend, "close"):
+                    backend.close()
+        finally:
+            self.lock.release()
 
 
 def build_runtime(
