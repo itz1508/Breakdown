@@ -255,8 +255,7 @@ class BreakdownBot:
                 )
 
                 if auto_approve and "approve" in options:
-                    record = await asyncio.to_thread(
-                        self.engine.record_decision,
+                    record = await self.engine.arecord_decision(
                         run_id,
                         action="approve",
                         user_identity="bot_auto_approve",
@@ -391,6 +390,22 @@ class BreakdownBot:
             allowed_actions=allowed_actions,
             events=tuple(events),
             report_summary=summary,
+        )
+
+    async def adecide(
+        self,
+        run_id: str,
+        action: str,
+        *,
+        user_identity: str = "user",
+        reason: str = "",
+    ) -> RunRecord:
+        """Record a decision without blocking the caller's event loop."""
+        return await self.engine.arecord_decision(
+            run_id,
+            action=action,
+            user_identity=user_identity,
+            reason=reason,
         )
 
     def decide(
