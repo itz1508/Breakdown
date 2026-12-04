@@ -113,6 +113,65 @@ def test_tool_loop_dispatches_canonical_tools(tmp_path: Path) -> None:
     assert len(tool_messages) == 1
     assert "def add" in tool_messages[0]["content"]
 
+def test_independent_read_tool_calls_dispatch_concurrently(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+
+    active = 0
+    max_active = 0
+    lock = threading.Lock()
+    request_count = 0
+    bodies: list[dict[str, Any]] = []
+
+    def blocking_dispatch(
+        name: str,
+        payload: Mapping[str, Any],
+        *,
+        root: Path,
+        allowed_names: tuple[str, ...],
+        memory_root: Path | None = None,
+    ) -> dict[str, str]:
+        nonlocal active, max_active
+        with lock:
+            active += 1
+            max_active = max(max_active, active)
+        time.sleep(0.12)
+        with lock:
+            active -= 1
+        return {"tool": name}
+
+    monkeypatch.setattr("breakdown.system.runtime.live_backend.dispatch_tool", blocking_dispatch)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal request_count
+        request_count += 1
+        body = json.loads(request.content)
+        bodies.append(body)
+        if request_count == 1:
+            return httpx.Response(
+                200,
+                json=_completion(
+                    tool_calls=[
+                        _tool_call("source_read", {"path": "src/a.py"}, call_id="call_source"),
+                        _tool_call("memory_list", {}, call_id="call_memory"),
+                    ]
+                ),
+            )
+        return httpx.Response(200, json=_completion(content='{"answer": 1}'))
+
+    backend = OpenAICompatibleRoleBackend(
+        client=_client(handler),
+        model="m",
+        tool_root=Path("."),
+    )
+    response = asyncio.run(backend.generate(_request(tool_names=("source_read", "memory_list"))))
+
+    assert response.usage.tool_calls == 2
+    assert max_active == 2
+    tool_messages = [message for message in bodies[1]["messages"] if message["role"] == "tool"]
+    assert [message["tool_call_id"] for message in tool_messages] == ["call_source", "call_memory"]
+    assert all('"tool":' in message["content"] for message in tool_messages)
+
+
 def test_sync_tool_handler_does_not_block_event_loop(monkeypatch: pytest.MonkeyPatch) -> None:
     import asyncio
 
