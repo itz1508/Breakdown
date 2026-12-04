@@ -142,6 +142,13 @@ def test_final_review_is_runtime_methodology_not_a_workflow_stage(
         "completes_before": "plan_approval",
     }
     assert methodology["tool"]["id"] == "verify_all"
+    assert methodology["tool"]["kind"] == "application_operation"
+    assert methodology["tool"]["model_callable"] is False
+    assert methodology["tool"]["runtime_entrypoint"] is None
+    assert methodology["tool"]["operation_bindings"]["run_preflight"]["status"] == "implemented"
+    assert methodology["tool"]["operation_bindings"]["generate_confirmation_id"]["status"] == "not_implemented"
+    assert methodology["tool"]["operation_bindings"]["compute_combined_seal_sha256"]["status"] == "not_implemented"
+    assert methodology["tool"]["operation_bindings"]["persist_preconfirmation_seal"]["status"] == "not_implemented"
     assert methodology["tool"]["ordered_operations"] == [
         "run_preflight",
         "compute_plan_sha256",
