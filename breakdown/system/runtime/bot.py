@@ -111,6 +111,7 @@ class BreakdownBot:
                 settings,
                 role_backends=role_backends,
                 coding_backend=coding_backend,
+                runtime_kind="live_openai",
                 force_unlock=force_unlock,
                 agent_types=agent_types,
             )
