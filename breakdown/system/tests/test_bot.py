@@ -104,7 +104,7 @@ async def test_sync_engine_entrypoints_reject_active_event_loop(test_repo: Path)
 
 
 async def test_bot_arun_returns_aggregate_result(test_repo: Path) -> None:
-    bot = BreakdownBot.from_settings(Settings(target_repo=test_repo), offline_demo=True)
+    bot = await BreakdownBot.afrom_settings(Settings(target_repo=test_repo), offline_demo=True)
     try:
         result = await bot.arun("go research subtract function", auto_approve=False)
     finally:
