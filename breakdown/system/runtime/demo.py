@@ -10,6 +10,7 @@ build result.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -195,7 +196,11 @@ class OfflineDemoCodingBackend:
 
     async def apply_task(self, request: Any) -> CodingBackendResult:
         sandbox = Path(request.sandbox_root)
-        (sandbox / "DEMO_CHANGE.md").write_text(f"# Demo change\n\nRequest: {self._text}\n", encoding="utf-8")
+        await asyncio.to_thread(
+            (sandbox / "DEMO_CHANGE.md").write_text,
+            f"# Demo change\n\nRequest: {self._text}\n",
+            encoding="utf-8",
+        )
         return CodingBackendResult(
             execution_result=ExecutionResult.COMPLETED,
             observation="DEMO_CHANGE.md created in sandbox",
