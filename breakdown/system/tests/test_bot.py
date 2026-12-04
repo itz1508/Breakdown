@@ -40,6 +40,28 @@ def test_bot_parse_intent(test_repo: Path) -> None:
     assert r5["query"] == "Add divide function with unit tests"
 
 
+async def test_bot_astream_uses_async_engine(test_repo: Path) -> None:
+    bot = BreakdownBot.from_settings(Settings(target_repo=test_repo), offline_demo=True)
+
+    def reject_sync_advance(run_id: str):
+        raise AssertionError("async stream must use WorkflowEngine.aadvance()")
+
+    bot.engine.advance = reject_sync_advance  # type: ignore[method-assign]
+    try:
+        events = [
+            event
+            async for event in bot.astream("go research subtract function", auto_approve=False)
+        ]
+    finally:
+        await bot.aclose()
+
+    event_types = [event.event_type for event in events]
+    assert "bot_started" in event_types
+    assert "intent_resolved" in event_types
+    assert "stage_started" in event_types
+    assert "approval_needed" in event_types
+
+
 def test_bot_run_pause_at_approval(test_repo: Path) -> None:
     settings = Settings(target_repo=test_repo)
     bot = BreakdownBot.from_settings(settings, offline_demo=True)
