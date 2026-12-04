@@ -15,6 +15,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from breakdown.system.runtime.async_io import run_blocking_io
 from breakdown.shared.models import (
     CodingBackendResult,
     ExecutionResult,
@@ -196,7 +197,7 @@ class OfflineDemoCodingBackend:
 
     async def apply_task(self, request: Any) -> CodingBackendResult:
         sandbox = Path(request.sandbox_root)
-        await asyncio.to_thread(
+        await run_blocking_io(
             (sandbox / "DEMO_CHANGE.md").write_text,
             f"# Demo change\n\nRequest: {self._text}\n",
             encoding="utf-8",
