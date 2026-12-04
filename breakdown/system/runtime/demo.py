@@ -20,7 +20,6 @@ from breakdown.shared.models import (
     RoleBackendResponse,
     TokenUsage,
 )
-
 from breakdown.system.runtime.async_io import run_blocking_io
 
 
