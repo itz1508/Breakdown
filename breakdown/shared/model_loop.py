@@ -35,7 +35,14 @@ def render_json(value: Any, limit: int = 50_000) -> str:
     if isinstance(value, BaseModel):
         value = value.model_dump(mode="json")
     text = str(value) if not isinstance(value, (dict, list)) else json.dumps(value, ensure_ascii=False, sort_keys=True, default=str)
-    return text[:limit]
+    if limit < 1:
+        raise ValueError("render limit must be positive")
+    if len(text) > limit:
+        raise RoleOperationError(
+            f"serialized prompt input exceeds the {limit}-character limit; "
+            "use bounded source ranges or a smaller input instead of truncating it"
+        )
+    return text
 
 
 def load_skill_prompt(module_file: str) -> str:

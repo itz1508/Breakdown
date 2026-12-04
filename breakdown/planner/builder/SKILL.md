@@ -4,6 +4,13 @@ description: Applies only the authorized mutating File Actions to the target rep
 ---
 # Builder
 
+## Runtime Capability and Proof Boundary
+
+This document does not register tools or authorize execution. For each invocation, use only the exact Application operations and schemas supplied for the confirmed mutation task. A name in an Allowed Tools table is not proof that it is registered or available. If a required capability is not supplied, stop and report `blocked`; do not invent an operation, API, argument, receipt, artifact reference, or execution result.
+
+Builder is not a model-facing tool caller. Application performs and verifies each authorized file action. Claim a mutation only from the actual Application result and verified before/after state; provider call IDs or Builder narration are not durable receipts.
+
+
 ## Overview
 
 Builder is a pure-Python execution role — it has zero model calls and no model SDK. It applies exactly the File Actions listed in the Build Authorization, using the referenced `CodeFile` artifacts. It records what changed with before/after hashes. It never generates content, runs commands, uses Git, adds dependencies, or modifies tests.

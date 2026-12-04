@@ -205,11 +205,14 @@ class OpenAICompatibleRoleBackend:
                 if call.function.name not in allowed:
                     raise LiveBackendError(f"model requested unauthorized tool {call.function.name!r}")
                 tool_calls_used += 1
+                result = await asyncio.to_thread(
+                    self._dispatch, call.function.name, call.function.arguments, allowed
+                )
                 messages.append(
                     {
                         "role": "tool",
                         "tool_call_id": call.id,
-                        "content": self._dispatch(call.function.name, call.function.arguments),
+                        "content": result,
                     }
                 )
         structured = await self._structured_final(request, messages, text, tokens)
@@ -244,7 +247,7 @@ class OpenAICompatibleRoleBackend:
         tokens["input"] += int(getattr(usage, "prompt_tokens", 0) or 0)
         tokens["output"] += int(getattr(usage, "completion_tokens", 0) or 0)
 
-    def _dispatch(self, name: str, arguments_json: str) -> str:
+    def _dispatch(self, name: str, arguments_json: str, allowed_names: Sequence[str]) -> str:
         """Canonical tool dispatch; errors are returned to the model, not raised."""
         try:
             payload = json.loads(arguments_json or "{}")
@@ -253,7 +256,13 @@ class OpenAICompatibleRoleBackend:
         if not isinstance(payload, dict):
             return json.dumps({"error": "tool arguments must be a JSON object"})
         try:
-            result = dispatch_tool(name, payload, root=self._tool_root, memory_root=self._memory_root)
+            result = dispatch_tool(
+                name,
+                payload,
+                root=self._tool_root,
+                allowed_names=allowed_names,
+                memory_root=self._memory_root,
+            )
         except Exception as exc:
             return json.dumps({"error": str(exc)})
         if isinstance(result, BaseModel):

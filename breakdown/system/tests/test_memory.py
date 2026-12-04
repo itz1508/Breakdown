@@ -11,7 +11,7 @@ import pytest
 from breakdown.shared.models import BaselineMap, MemoryDocument, ScaffoldingEntry
 from breakdown.system.memory import MemoryStore, get_baseline_map, store_baseline_map, validate_memory_path
 from breakdown.system.tools.toolkit import RoleToolkit
-from breakdown.system.tools.tools import ToolNotAuthorized, dispatch_tool
+from breakdown.system.tools.tools import ROLE_TOOL_ALLOWLIST, ToolNotAuthorized, dispatch_tool
 
 def test_write_read_roundtrip(tmp_path: Path) -> None:
     store = MemoryStore(tmp_path)
@@ -87,17 +87,41 @@ def test_dispatch_memory_tools_and_allowlists(tmp_path: Path) -> None:
     store.write("lessons/run-9.md", "always verify before sync", run_id="run-9")
 
     # Direct dispatch with a configured memory root works.
-    document = dispatch_tool("memory_read", {"path": "lessons/run-9.md"}, root=tmp_path, memory_root=tmp_path)
+    document = dispatch_tool(
+        "memory_read",
+        {"path": "lessons/run-9.md"},
+        root=tmp_path,
+        allowed_names=ROLE_TOOL_ALLOWLIST["auditor"],
+        memory_root=tmp_path,
+    )
     assert isinstance(document, MemoryDocument)
     assert document.content == "always verify before sync"
-    listed = dispatch_tool("memory_list", {"prefix": "lessons/"}, root=tmp_path, memory_root=tmp_path)
+    listed = dispatch_tool(
+        "memory_list",
+        {"prefix": "lessons/"},
+        root=tmp_path,
+        allowed_names=ROLE_TOOL_ALLOWLIST["auditor"],
+        memory_root=tmp_path,
+    )
     assert [s.path for s in listed] == ["lessons/run-9.md"]
-    found = dispatch_tool("memory_search", {"pattern": "verify"}, root=tmp_path, memory_root=tmp_path)
+    found = dispatch_tool(
+        "memory_search",
+        {"pattern": "verify"},
+        root=tmp_path,
+        allowed_names=ROLE_TOOL_ALLOWLIST["auditor"],
+        memory_root=tmp_path,
+    )
     assert [s.path for s in found] == ["lessons/run-9.md"]
 
     # Reading a missing document is a tool error, not a crash.
     with pytest.raises(ValueError, match="memory not found"):
-        dispatch_tool("memory_read", {"path": "ghost.md"}, root=tmp_path, memory_root=tmp_path)
+        dispatch_tool(
+            "memory_read",
+            {"path": "ghost.md"},
+            root=tmp_path,
+            allowed_names=ROLE_TOOL_ALLOWLIST["auditor"],
+            memory_root=tmp_path,
+        )
 
     # The builder role gets no memory tools at all (D36).
     builder = RoleToolkit(role="builder", root=tmp_path, memory_root=tmp_path)

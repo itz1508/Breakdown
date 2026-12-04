@@ -71,16 +71,21 @@ def test_source_read_denies_escapes_and_secrets(repo: Path, path: str) -> None:
 
 def test_dispatch_validates_payload(repo: Path) -> None:
     with pytest.raises(ToolInputNotValid):
-        dispatch_tool("source_read", {"path": ""}, root=repo)
+        dispatch_tool("source_read", {"path": ""}, root=repo, allowed_names=("source_read",))
 
 
 def test_dispatch_unknown_tool_denied(repo: Path) -> None:
     with pytest.raises(ToolNotAuthorized):
-        dispatch_tool("artifact_write", {}, root=repo)
+        dispatch_tool("artifact_write", {}, root=repo, allowed_names=())
+
+
+def test_dispatch_rechecks_caller_grant(repo: Path) -> None:
+    with pytest.raises(ToolNotAuthorized, match="caller grant"):
+        dispatch_tool("source_read", {"path": "src/calc.py"}, root=repo, allowed_names=())
 
 
 def test_registry_exposes_model_callable_tools() -> None:
-    # D36: three read-only memory tools join source tools; semantic_search added for Researcher; D43: web_search.
+    # Read-only memory tools and semantic_search are canonical capabilities.
     assert set(TOOLS) == {
         "capability_inspect",
         "source_search",
@@ -89,7 +94,6 @@ def test_registry_exposes_model_callable_tools() -> None:
         "memory_read",
         "memory_search",
         "semantic_search",
-        "web_search",
     }
     for forbidden in (
         "proposal_create",
@@ -111,7 +115,6 @@ def test_role_allowlists_match_matrix() -> None:
         "memory_read",
         "memory_search",
         "semantic_search",
-        "web_search",
     }
     assert "capability_inspect" in ROLE_TOOL_ALLOWLIST["auditor"]
     assert "semantic_search" in ROLE_TOOL_ALLOWLIST["auditor"]
@@ -136,53 +139,17 @@ def test_semantic_search_offline_fallback(repo: Path) -> None:
 
 
 def test_semantic_search_dispatch(repo: Path) -> None:
-    report = dispatch_tool("semantic_search", {"query": "return a + b"}, root=repo)
+    report = dispatch_tool(
+        "semantic_search", {"query": "return a + b"}, root=repo, allowed_names=ROLE_TOOL_ALLOWLIST["auditor"]
+    )
     assert len(report.matches) >= 1
     assert report.matches[0].path == "src/calc.py"
 
 
-def test_web_search_enforces_domain_and_use_limits(repo: Path) -> None:
-    from breakdown.tools import ToolNotAuthorized, WebSearchRequest, web_search
+def test_web_search_is_unavailable_without_a_provider() -> None:
+    from breakdown.system.tools.tools import WebSearchRequest, web_search
 
-    # Domain in allowed_domains succeeds
-    res = web_search(WebSearchRequest(query="site:python.org pytest", allowed_domains=("python.org",)))
-    assert res.uses_consumed <= 5
-    assert len(res.results) >= 1
-    assert res.results[0].domain == "python.org"
-    assert res.search_cost_tokens > 0
-
-    # Domain not in allowed_domains raises ToolNotAuthorized
-    with pytest.raises(ToolNotAuthorized):
-        web_search(WebSearchRequest(query="site:untrusted.com exploit", allowed_domains=("python.org",)))
-
-
-def test_web_search_offline_fallback_or_error(repo: Path) -> None:
-    from breakdown.tools import WebSearchRequest, web_search
-
-    # Offline query without specific domain gracefully falls back
-    res = web_search(WebSearchRequest(query="pytest fixture patterns"))
-    assert res.uses_consumed >= 1
-    assert len(res.results) >= 1
-    assert res.search_cost_tokens > 0
-
-
-def test_web_search_encrypted_content_rejected(repo: Path) -> None:
-    from breakdown.tools import WebSearchRequest, web_search
-
-    with pytest.raises(ValueError, match="encrypted or binary"):
-        web_search(WebSearchRequest(query="download encrypted blob"))
-
-
-def test_web_search_dispatch_and_toolkit(repo: Path) -> None:
-    from breakdown.system.tools.toolkit import RoleToolkit
-
-    # Test via dispatch_tool
-    dispatched = dispatch_tool("web_search", {"query": "pytest test runner"}, root=repo)
-    assert dispatched.uses_consumed >= 1
-    assert len(dispatched.results) >= 1
-
-    # Test via Researcher RoleToolkit
-    toolkit = RoleToolkit(role="researcher", root=repo)
-    assert "web_search" in toolkit.allowed_names()
-    result = toolkit.call("web_search", {"query": "site:python.org unittest", "allowed_domains": ["python.org"]})
-    assert result.results[0].domain == "python.org"
+    with pytest.raises(ToolNotAuthorized, match="no real search provider"):
+        web_search(WebSearchRequest(query="pytest fixture patterns"))
+    assert "web_search" not in TOOLS
+    assert "web_search" not in ROLE_TOOL_ALLOWLIST["researcher"]
