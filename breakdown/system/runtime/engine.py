@@ -28,7 +28,6 @@ from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ValidationError
-from breakdown.system.runtime.async_io import run_blocking_io
 from breakdown.shared.models import (
     ArtifactRef,
     BuildExecutionInput,
@@ -67,6 +66,7 @@ from breakdown.shared.models import (
     UnresolvedQuestion,
     WorkflowDefinition,
 )
+from breakdown.system.runtime.async_io import run_blocking_io
 from breakdown.system.memory import MemoryStore
 from breakdown.system.runtime.approvals import ApprovalManager
 from breakdown.system.runtime.completion import build_completion_record, validate_accepts
