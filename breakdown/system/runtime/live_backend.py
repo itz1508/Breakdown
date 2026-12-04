@@ -23,6 +23,7 @@ from typing import Any
 import openai
 from openai import AsyncOpenAI
 from pydantic import BaseModel
+from breakdown.system.runtime.async_io import run_blocking_io
 from breakdown.shared.models import (
     CodingBackendRequest,
     CodingBackendResult,
@@ -423,8 +424,8 @@ class OpenAICompatibleCodingBackend:
                     reported_changed_paths=tuple(written),
                     usage=token_usage,
                 )
-            await asyncio.to_thread(destination.parent.mkdir, parents=True, exist_ok=True)
-            await asyncio.to_thread(destination.write_text, content, encoding="utf-8")
+            await run_blocking_io(destination.parent.mkdir, parents=True, exist_ok=True)
+            await run_blocking_io(destination.write_text, content, encoding="utf-8")
             written.append(path)
         if not written:
             return CodingBackendResult(
