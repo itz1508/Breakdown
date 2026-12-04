@@ -966,7 +966,6 @@ class WorkflowEngine:
 
     @staticmethod
     async def _activate_with_timeout(
-        self,
         contract: StageContract,
         input_value: BaseModel,
         context: StageContext,
