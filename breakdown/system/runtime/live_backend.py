@@ -337,7 +337,7 @@ class OpenAICompatibleCodingBackend:
     async def apply_task(self, request: CodingBackendRequest) -> CodingBackendResult:
         task = request.task
         sandbox = Path(request.sandbox_root)
-        sandbox_resolved = sandbox.resolve()
+        sandbox_resolved = await asyncio.to_thread(sandbox.resolve)
         approved = tuple(target.path for target in task.target_paths)
         def read_current(path: str) -> str:
             file_path = sandbox / path
@@ -415,7 +415,7 @@ class OpenAICompatibleCodingBackend:
                     reported_changed_paths=tuple(written),
                     usage=token_usage,
                 )
-            destination = (sandbox / path).resolve()
+            destination = await asyncio.to_thread((sandbox / path).resolve)
             if sandbox_resolved not in destination.parents:
                 return CodingBackendResult(
                     execution_result=ExecutionResult.FAILED,
