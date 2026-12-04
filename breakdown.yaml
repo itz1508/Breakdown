@@ -26,7 +26,7 @@ definition:
         completes_before: plan_approval
       purpose: Prepare the exact finalized package for explicit user confirmation.
       implementation_status: partially_wired
-      operation:
+      tool:
         id: verify_all
         kind: application_operation
         model_callable: false
