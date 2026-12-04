@@ -28,7 +28,21 @@ Use simple operation names before introducing implementation-specific identifier
 
 Keep the pairs distinct: `create()` constructs an artifact while `write()` persists it; `plan()` defines work while `exec()` performs it; `discovery()` investigates while `read()` retrieves specific content. These are conceptual operation names, not claims that six Python functions with these exact signatures already exist.
 
-## 3. Agent packages
+## 3. Async I/O contract
+
+Use Python `asyncio` for network I/O and for operations that coordinate asynchronous work. Live model calls use `AsyncOpenAI` and are awaited directly; do not wrap an async client call in `asyncio.to_thread()`.
+
+The Application exposes async workflow entrypoints `WorkflowEngine.astart_run()` and `WorkflowEngine.aadvance()`. The bot exposes `BreakdownBot.astream()` and `BreakdownBot.arun()`. These are the async-first interfaces for callers that already run an event loop. The existing synchronous `start_run()`, `advance()`, `run_stream()`, and `run()` methods remain compatibility boundaries. The synchronous stream adapter uses one `asyncio.Runner` for the complete stream so auto-approval continuations keep the same event loop and async client.
+
+Do not call `asyncio.run()` or create a second event loop from inside a coroutine. Use `await` for async operations. The synchronous entrypoint may own the event-loop boundary; application code already running in an event loop must call the async interfaces instead.
+
+The SQLite stores, local filesystem operations, checkpoint traversal, and subprocess-based verification remain synchronous libraries. When invoked from an async operation, blocking I/O is delegated with `asyncio.to_thread()`; CPU-only validation and deterministic transformations remain ordinary synchronous functions. Do not convert every function to `async def` without an actual awaitable I/O boundary.
+
+Independent registered read-only tool calls may run concurrently with `asyncio.TaskGroup`. Validate every requested tool against the active grant before dispatch, await every dispatched call, and append results in the model's original call order. Do not apply this concurrency to Builder file mutations: confirmed mutation remains sequential and within the approved sandbox paths.
+
+Cancellation and stage timeouts must propagate through awaited operations. Do not swallow `asyncio.CancelledError`; release resources in `finally` blocks and keep uncompleted work from being reported as successful.
+
+## 4. Agent packages
 
 | Agent | Package path | Responsibility boundary |
 |---|---|---|
@@ -40,7 +54,7 @@ Keep the pairs distinct: `create()` constructs an artifact while `write()` persi
 
 Each agent package contains `__init__.py`, `agent.py`, `SKILL.md`, and `tests/`. The Builder package is intentionally located beneath Planner's package path as shown above; its runtime identity remains Builder.
 
-## 4. Workflow target
+## 5. Workflow target
 
 1. Session start or resume and user input.
 2. Auditor prepares the specification as a revisioned `discovery.json`.
@@ -55,7 +69,7 @@ Each agent package contains `__init__.py`, `agent.py`, `SKILL.md`, and `tests/`.
 
 A task's To-do is a small guidance sequence for one task, not a deferred scheduler. Dependencies determine ordering; independent tasks may proceed concurrently where the workflow and host permit. Builder remains sequential within its confirmed execution.
 
-## 5. Validation and authority
+## 6. Validation and authority
 
 - Approval binds the exact accepted revision, plan/package digest, source checkpoint, run/session context, user identity and timestamp.
 - A changed specification invalidates its prior acceptance. A changed package requires new confirmation.
@@ -64,7 +78,7 @@ A task's To-do is a small guidance sequence for one task, not a deferred schedul
 - Independent validation does not consume Builder's self-reported validation as proof.
 - Completion claims are limited to retained, inspectable evidence.
 
-## 6. Repository structure
+## 7. Repository structure
 
 ```text
 breakdown/
