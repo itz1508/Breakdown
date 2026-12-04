@@ -158,6 +158,8 @@ class BreakdownBot:
 
     def _get_sync_runner(self) -> asyncio.Runner:
         """Return the persistent event loop used by synchronous bot adapters."""
+        if self._async_mode_used:
+            raise RuntimeError("do not mix sync and async APIs on one bot instance")
         try:
             asyncio.get_running_loop()
         except RuntimeError:
