@@ -13,7 +13,22 @@
 - `system/safety.py` owns safety enforcement; `system/memory.py` owns memory behavior.
 - Each agent's `SKILL.md` is colocated with its implementation and is the canonical instruction source for that package.
 
-## 2. Agent packages
+## 2. Basic operation vocabulary
+
+Use simple operation names before introducing implementation-specific identifiers.
+
+| Operation | Meaning |
+|---|---|
+| `create()` | Construct a new artifact or structured output. |
+| `exec()` | Begin or execute work. |
+| `plan()` | Define work, steps, dependencies, and expected results; it does not execute the plan. |
+| `discovery()` | Inspect available sources and identify existing files, capabilities, constraints, and gaps. |
+| `read()` | Retrieve existing content or state without changing it. |
+| `write()` | Persist or change content at an authorized destination. |
+
+Keep the pairs distinct: `create()` constructs an artifact while `write()` persists it; `plan()` defines work while `exec()` performs it; `discovery()` investigates while `read()` retrieves specific content. These are conceptual operation names, not claims that six Python functions with these exact signatures already exist.
+
+## 3. Agent packages
 
 | Agent | Package path | Responsibility boundary |
 |---|---|---|
@@ -25,7 +40,7 @@
 
 Each agent package contains `__init__.py`, `agent.py`, `SKILL.md`, and `tests/`. The Builder package is intentionally located beneath Planner's package path as shown above; its runtime identity remains Builder.
 
-## 3. Workflow target
+## 4. Workflow target
 
 1. Session start or resume and user input.
 2. Auditor prepares the specification as a revisioned `discovery.json`.
@@ -40,7 +55,7 @@ Each agent package contains `__init__.py`, `agent.py`, `SKILL.md`, and `tests/`.
 
 A task's To-do is a small guidance sequence for one task, not a deferred scheduler. Dependencies determine ordering; independent tasks may proceed concurrently where the workflow and host permit. Builder remains sequential within its confirmed execution.
 
-## 4. Validation and authority
+## 5. Validation and authority
 
 - Approval binds the exact accepted revision, plan/package digest, source checkpoint, run/session context, user identity and timestamp.
 - A changed specification invalidates its prior acceptance. A changed package requires new confirmation.
@@ -49,7 +64,7 @@ A task's To-do is a small guidance sequence for one task, not a deferred schedul
 - Independent validation does not consume Builder's self-reported validation as proof.
 - Completion claims are limited to retained, inspectable evidence.
 
-## 5. Repository structure
+## 6. Repository structure
 
 ```text
 breakdown/
