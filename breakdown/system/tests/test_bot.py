@@ -62,6 +62,41 @@ async def test_bot_astream_uses_async_engine(test_repo: Path) -> None:
     assert "approval_needed" in event_types
 
 
+async def test_bot_async_auto_approval_uses_async_decision(test_repo: Path) -> None:
+    bot = BreakdownBot.from_settings(Settings(target_repo=test_repo), offline_demo=True)
+
+    def reject_sync_decision(*args, **kwargs):
+        raise AssertionError("async stream must use WorkflowEngine.arecord_decision()")
+
+    bot.engine.record_decision = reject_sync_decision  # type: ignore[method-assign]
+    try:
+        events = [
+            event
+            async for event in bot.astream("Add subtract to calc.py", auto_approve=True)
+        ]
+    finally:
+        await bot.aclose()
+
+    event_types = [event.event_type for event in events]
+    assert "decision_recorded" in event_types
+    assert event_types[-1] == "completed"
+
+
+async def test_sync_engine_entrypoints_reject_active_event_loop(test_repo: Path) -> None:
+    bot = BreakdownBot.from_settings(Settings(target_repo=test_repo), offline_demo=True)
+    try:
+        with pytest.raises(RuntimeError, match="start_run.*event loop"):
+            bot.engine.start_run("request", user_identity="test")
+        with pytest.raises(RuntimeError, match="advance.*event loop"):
+            bot.engine.advance("run-unused")
+        with pytest.raises(RuntimeError, match="record_decision.*event loop"):
+            bot.engine.record_decision("run-unused", "approve", user_identity="test")
+        with pytest.raises(RuntimeError, match="cancel.*event loop"):
+            bot.engine.cancel("run-unused", reason="test")
+    finally:
+        await bot.aclose()
+
+
 async def test_bot_arun_returns_aggregate_result(test_repo: Path) -> None:
     bot = BreakdownBot.from_settings(Settings(target_repo=test_repo), offline_demo=True)
     try:
