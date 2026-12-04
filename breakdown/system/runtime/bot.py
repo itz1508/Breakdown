@@ -222,7 +222,10 @@ class BreakdownBot:
 
         runner = self._sync_runner
         if runner is None:
-            self.runtime.close()
+            # No bot operation has claimed an event loop yet; create one only
+            # for releasing the unused async clients and runtime lock.
+            with asyncio.Runner() as cleanup_runner:
+                cleanup_runner.run(self.runtime.aclose())
             return
         try:
             runner.run(self.runtime.aclose())
