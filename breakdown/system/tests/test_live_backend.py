@@ -163,7 +163,13 @@ def test_independent_read_tool_calls_dispatch_concurrently(monkeypatch: pytest.M
         model="m",
         tool_root=Path("."),
     )
-    response = asyncio.run(backend.generate(_request(tool_names=("source_read", "memory_list"))))
+    async def run_backend() -> Any:
+        try:
+            return await backend.generate(_request(tool_names=("source_read", "memory_list")))
+        finally:
+            await backend.aclose()
+
+    response = asyncio.run(run_backend())
 
     assert response.usage.tool_calls == 2
     assert max_active == 2
