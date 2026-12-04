@@ -6,13 +6,28 @@ description: Intended deterministic, zero-LLM mutation operation; current reposi
 
 ## Intended Responsibility and Mutation Boundary
 
-The intended Builder contract is deterministic, zero-LLM mutation of approved File Actions using staged `CodeFile` artifacts. Builder must not generate file contents, choose architecture, expand target paths, run arbitrary commands, use Git, or decide approval. Application owns authorization, integrity checks, workflow state, and persistence.
+The intended Builder contract is deterministic, zero-LLM mutation of approved File Actions using staged `CodeFile` artifacts. Builder must not generate file contents, choose architecture, expand target paths, run arbitrary commands, use Git, or decide approval. The Application owns authorization, integrity checks, workflow state, and persistence.
 
-The established target identifiers are `run_builder()`, `apply_file_action()`, and `built_record`. They are not interchangeable with arbitrary model-generated file edits.
+The established Builder target identifiers are `run_builder()`, `apply_file_action()`, and `built_record`. They are not interchangeable with arbitrary model-generated file edits.
 
-## Runtime Capability and Proof Boundary
+## Execution Names and Results
 
-This document does not register tools or authorize execution. Builder receives no model-callable tool grant. Python Runtime/Application functions are invoked by Application code, not by the model.
+Use the user-designated Application operation names: `exec()`, `exec_plan()`, `check_point()`, and `memory_store()`. Keep an execution result distinct from the operation that begins or performs the work.
+
+This branch does not define callable functions with those exact names. The concrete implementation currently available is:
+
+| Requested name | Current implementation evidence |
+|---|---|
+| `exec()` | No function by this name. `WorkflowEngine.start_run(request_text, user_identity=..., session_id=...)` creates a run; `WorkflowEngine.advance(run_id)` processes the next workflow operation. |
+| `exec_plan()` | No function by this name. `Planner.create_implementation_plan(...)` creates the typed plan; it does not execute that plan. The current Builder path is model-backed and is not a compliant substitute. |
+| `check_point()` | No function by this name. `capture_source_checkpoint(root)` captures repository identity and file hashes and returns `SourceCheckpoint`. |
+| `memory_store()` | No function by this name. `MemoryStore.write(path, content, run_id=...)` appends an immutable memory revision. |
+
+Use the requested names when referring to the intended API. Do not claim they are callable or that they ran until the corresponding functions are implemented and an actual result is returned.
+
+## Application Capability and Proof Boundary
+
+This document does not register tools or authorize execution. Builder receives no model-callable tool grant. Application functions are invoked by Application code, not by the model.
 
 The live adapter uses OpenAI-compatible Chat Completions `tool_calls`; Anthropic Messages `tool_use` blocks and Anthropic Tool Runner are not implemented in this repository.
 
@@ -30,14 +45,14 @@ The repository does not implement `run_builder()`, `apply_file_action()`, or the
 
 None. Builder receives no `RoleToolkit` and its `ROLE_TOOL_ALLOWLIST` is empty. It has no model-callable `tool_calls` capability.
 
-The prior entries `path_allowed`, `read_target_file_state`, `apply_file_action`, `persist_mutation`, `validate_mutation_results`, `sha256`, and `validate_schema` are not registered model tools or implemented Runtime functions in this branch. In particular, `apply_file_action()` and `persist_mutation()` do not exist here.
+The names `path_allowed`, `read_target_file_state`, `validate_mutation_results`, `sha256`, and `validate_schema` are not registered model tools or implemented Application functions in this branch. `apply_file_action()` remains a target Application operation, but it is not implemented here.
 
 ## Required Execution Behavior
 
 Until the deterministic implementation exists, do not report a Builder mutation as compliant with the target contract. Do not treat `CodingBackend.apply_task()` as an equivalent substitute for `apply_file_action()`, do not describe generated content as a staged CodeFile, and do not fabricate before/after receipts or a `built_record`.
 
-Runtime's implemented preflight path uses `WorkflowEngine._freeze_and_preflight()`, `freeze_plan()`, and `run_preflight()`. The `verify_all` identifier appears as a Runtime methodology in `breakdown.yaml`; this branch does not expose a Python `verify_all()` function. Confirmation-ID generation, combined-seal computation, and preconfirmation-seal persistence are also not implemented as separate callable functions.
+The implemented preflight path uses `WorkflowEngine._freeze_and_preflight()`, `freeze_plan()`, and `run_preflight()`. The `verify_all` identifier appears as an Application methodology in `breakdown.yaml`; this branch does not expose a Python `verify_all()` function. Confirmation-ID generation, combined-seal computation, and preconfirmation-seal storage are not implemented as separate callable functions.
 
 ## Completion
 
-The current `execute_build()` / `CodingBackend.apply_task()` path is implemented but violates the intended deterministic, zero-LLM Builder contract. It must not be reported as an approved `apply_file_action()` mutation or as producing a `built_record` until the target Runtime path is implemented and verified.
+The current `execute_build()` / `CodingBackend.apply_task()` path is implemented but violates the intended deterministic, zero-LLM Builder contract. It must not be reported as an approved `apply_file_action()` mutation or as producing a `built_record` until the target Application path is implemented and verified.
