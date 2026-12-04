@@ -41,6 +41,30 @@ def test_bot_parse_intent(test_repo: Path) -> None:
     bot.close()
 
 
+async def test_afrom_settings_releases_lock_when_cancelled(test_repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+    import threading
+
+    original_from_settings = BreakdownBot.from_settings
+    started = threading.Event()
+    release = threading.Event()
+
+    def delayed_from_settings(cls, settings, **kwargs):
+        started.set()
+        release.wait()
+        return original_from_settings(settings, **kwargs)
+
+    monkeypatch.setattr(BreakdownBot, "from_settings", classmethod(delayed_from_settings))
+    settings = Settings(target_repo=test_repo)
+    lock_path = (test_repo / settings.state_root).resolve() / "lock"
+    task = asyncio.create_task(BreakdownBot.afrom_settings(settings, offline_demo=True))
+    assert await asyncio.to_thread(started.wait, 1.0)
+    task.cancel()
+    release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert not lock_path.exists()
+
 async def test_bot_astream_uses_async_engine(test_repo: Path) -> None:
     bot = await BreakdownBot.afrom_settings(Settings(target_repo=test_repo), offline_demo=True)
 
