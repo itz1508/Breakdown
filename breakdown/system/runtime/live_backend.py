@@ -23,7 +23,6 @@ from typing import Any
 import openai
 from openai import AsyncOpenAI
 from pydantic import BaseModel
-from breakdown.system.runtime.async_io import run_blocking_io
 from breakdown.shared.models import (
     CodingBackendRequest,
     CodingBackendResult,
@@ -33,6 +32,7 @@ from breakdown.shared.models import (
     Settings,
     TokenUsage,
 )
+from breakdown.system.runtime.async_io import run_blocking_io
 from breakdown.system.tools.tools import TOOLS, dispatch_tool
 
 class LiveBackendError(RuntimeError):
