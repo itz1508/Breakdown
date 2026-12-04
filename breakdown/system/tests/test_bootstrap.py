@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib.metadata
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from breakdown.shared.models import Settings
@@ -261,20 +261,20 @@ def test_runtime_aclose_closes_a_shared_backend_client_once_and_releases_lock() 
     lock = FakeLock()
     client = FakeClient()
     runtime = Runtime(
-        engine=None,
-        stores=None,
-        approvals=None,
-        lock=lock,
-        definition=None,
-        contracts=None,
-        bindings=None,
-        settings=None,
-        role_backends={
+        engine=cast(Any, None),
+        stores=cast(Any, None),
+        approvals=cast(Any, None),
+        lock=cast(Any, lock),
+        definition=cast(Any, None),
+        contracts=cast(Any, None),
+        bindings=cast(Any, None),
+        settings=cast(Any, None),
+        role_backends=cast(Any, {
             "auditor": FakeBackend(client),
             "researcher": FakeBackend(client),
             "planner": FakeBackend(client),
-        },
-        coding_backend=FakeBackend(client),
+        }),
+        coding_backend=cast(Any, FakeBackend(client)),
     )
 
     asyncio.run(runtime.aclose())
@@ -315,18 +315,18 @@ def test_runtime_aclose_releases_lock_and_closes_remaining_resources_after_error
     failed_client = FakeClient(fail=True)
     healthy_client = FakeClient()
     runtime = Runtime(
-        engine=None,
-        stores=None,
-        approvals=None,
-        lock=lock,
-        definition=None,
-        contracts=None,
-        bindings=None,
-        settings=None,
-        role_backends={
+        engine=cast(Any, None),
+        stores=cast(Any, None),
+        approvals=cast(Any, None),
+        lock=cast(Any, lock),
+        definition=cast(Any, None),
+        contracts=cast(Any, None),
+        bindings=cast(Any, None),
+        settings=cast(Any, None),
+        role_backends=cast(Any, {
             "auditor": FakeBackend(failed_client),
             "researcher": FakeBackend(healthy_client),
-        },
+        }),
     )
 
     with pytest.raises(RuntimeError, match="client close failed"):

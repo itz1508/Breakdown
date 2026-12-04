@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -171,9 +171,9 @@ def test_researcher_rebuilds_baseline_map_from_the_source_checkpoint(
         return output
 
     monkeypatch.setattr(researcher_agent, "generate_structured", return_output)
-    researcher = Researcher(backend=object(), tools=FakeTools())
+    researcher = Researcher(backend=cast(Any, object()), tools=cast(Any, FakeTools()))
 
-    actual_output = asyncio.run(researcher.execute_research(input_value, context=None))
+    actual_output = asyncio.run(researcher.execute_research(input_value, context=cast(Any, None)))
 
     assert actual_output.research_record.baseline_map is not None
     assert actual_output.research_record.baseline_map.repository_identity == "verified-repository"
