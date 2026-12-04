@@ -547,7 +547,7 @@ class WorkflowEngine:
             failure_reason = await run_blocking_io(self._freeze_and_preflight, run_id, stage_id, produced)
         if stage_id == "build_execution" and failure_reason is None:
             assert approved_checkpoint is not None
-            failure_reason = await run_blocking_io(self._post_build, run_id, produced, approved_checkpoint)
+            failure_reason = await self._post_build(run_id, produced, approved_checkpoint)
         if failure_reason is not None:
             await run_blocking_io(
                 self._handle_stage_failure,
@@ -712,7 +712,7 @@ class WorkflowEngine:
             return False
         return self.stores.artifacts.get_digest(ref.artifact_key, ref.revision) == ref.digest
 
-    def _post_build(
+    async def _post_build(
         self,
         run_id: str,
         produced: dict[str, ArtifactRef],
@@ -720,60 +720,76 @@ class WorkflowEngine:
         sandbox: Path | None = None,
     ) -> str | None:
         """build_execution.synchronization: detect, authorize, synchronize, reconcile."""
-        report = self.stores.safety.detect_changed_paths(run_id, approved_checkpoint)
+        report = await run_blocking_io(
+            self.stores.safety.detect_changed_paths, run_id, approved_checkpoint
+        )
         build_ref = produced.get("build_result")
         plan_ref = produced.get("implementation_plan")
         if build_ref is None or plan_ref is None:
             return "build execution did not produce the required artifacts"
-        build_output = self.stores.artifacts.get_model(BuildExecutionOutput, build_ref.artifact_key, build_ref.revision)
-        plan = self.stores.artifacts.get_model(ImplementationPlan, plan_ref.artifact_key, plan_ref.revision)
+        build_output = await run_blocking_io(
+            self.stores.artifacts.get_model, BuildExecutionOutput, build_ref.artifact_key, build_ref.revision
+        )
+        plan = await run_blocking_io(
+            self.stores.artifacts.get_model, ImplementationPlan, plan_ref.artifact_key, plan_ref.revision
+        )
         approved_paths = {target.path for task in plan.tasks for target in task.target_paths}
         task_results_valid = all(result.criterion is CriterionResult.VALID for result in build_output.task_results)
-        # D35: independent verification - if a verifier backend is configured, grade each
-        # build task against the plan's validation steps by reading the actual sandbox files.
-        # The builder's self-report (validation_results) is kept as evidence but no longer
-        # gates authorization; independent_verification is stored as an artifact.
-        verifier = self.role_factory(None).get("verifier")
+
+        # Independent verification stays on the workflow event loop and shared AsyncOpenAI client.
+        verifier_roles = await run_blocking_io(self.role_factory, None)
+        verifier = verifier_roles.get("verifier")
         if isinstance(verifier, RoleBackend):
-            # Assemble verification input from the plan, build output, and sandbox
-            vb_input = build_verification_input(run_id, plan, build_output, sandbox or self.stores.safety.target_root)
+            verify_root = sandbox or self.stores.safety.target_root
+            vb_input = await run_blocking_io(
+                build_verification_input, run_id, plan, build_output, verify_root
+            )
             vb_request = verification_request(vb_input)
-            # Run the verifier backend in a fresh context
             try:
-                vb_response = asyncio.run(verifier.generate(vb_request))
+                vb_response = await verifier.generate(vb_request)
             except Exception:
                 integration_valid = False
             else:
                 verdicts = parse_verification(vb_response, vb_input)
                 integration_valid = all(v.criterion is CriterionResult.VALID for v in verdicts)
         else:
-            # Legacy self-report path (backward compatible)
+            # Legacy self-report path (backward compatible).
             integration_valid = all(
                 result.criterion is CriterionResult.VALID for result in build_output.validation_results
             )
-        record = self._reload(run_id)
-        sync_result = self.stores.safety.authorize_synchronization(
+
+        record = await run_blocking_io(self._reload, run_id)
+        bindings_current = await run_blocking_io(self._approval_bindings_current, record)
+        preconditions_current = await run_blocking_io(
+            checkpoint_is_fresh, approved_checkpoint, self.stores.safety.target_root
+        )
+        sync_result = await run_blocking_io(
+            self.stores.safety.authorize_synchronization,
             report=report,
             approved_paths=approved_paths,
             task_results_valid=task_results_valid,
             integration_valid=integration_valid,
-            bindings_current=self._approval_bindings_current(record),
-            preconditions_current=checkpoint_is_fresh(approved_checkpoint, self.stores.safety.target_root),
+            bindings_current=bindings_current,
+            preconditions_current=preconditions_current,
         )
         if not sync_result.authorized:
-            produced["synchronization_result"] = self._store("synchronization_result", sync_result, "build_execution")
+            produced["synchronization_result"] = await run_blocking_io(
+                self._store, "synchronization_result", sync_result, "build_execution"
+            )
             return f"synchronization blocked: {sync_result.blocked_reason}"
-        copied = self.stores.safety.synchronize(sync_result, run_id=run_id)
+
+        copied = await run_blocking_io(self.stores.safety.synchronize, sync_result, run_id=run_id)
         final_result = sync_result.model_copy(update={"copied_paths": copied})
-        produced["synchronization_result"] = self._store("synchronization_result", final_result, "build_execution")
-        resulting = capture_source_checkpoint(self.stores.safety.target_root)
-        produced["resulting_source_checkpoint"] = self._store(
-            "resulting_source_checkpoint", resulting, "build_execution"
+        produced["synchronization_result"] = await run_blocking_io(
+            self._store, "synchronization_result", final_result, "build_execution"
         )
-        self.stores.safety.teardown_sandbox(run_id)
+        resulting = await run_blocking_io(capture_source_checkpoint, self.stores.safety.target_root)
+        produced["resulting_source_checkpoint"] = await run_blocking_io(
+            self._store, "resulting_source_checkpoint", resulting, "build_execution"
+        )
+        await run_blocking_io(self.stores.safety.teardown_sandbox, run_id)
         return None
 
-    @staticmethod
     def _add_stage_usage(
         stage_usage: Mapping[str, CostSummary], stage_id: str, usage: TokenUsage | None
     ) -> dict[str, CostSummary]:
