@@ -10,20 +10,35 @@ The intended Builder contract is deterministic, zero-LLM mutation of approved Fi
 
 The established Builder target identifiers are `run_builder()`, `apply_file_action()`, and `built_record`. They are not interchangeable with arbitrary model-generated file edits.
 
-## Execution Names and Results
+## Basic Operation Vocabulary
 
-Use the user-designated operation names: `exec()` begins work on the continuing conversation/session; `exec_plan()` executes the accepted plan; `check_point()` captures a checkpoint; and `memory_store()` stores memory. Keep these operations separate from `SessionResult`, which is the execution output and telemetry record. A result is not the operation that begins work, and it is not a second workflow input.
+Use simple names first:
 
-This branch does not define callable functions with those exact names. The concrete implementation currently available is:
-
-| Requested name | Current implementation evidence |
+| Operation | Meaning |
 |---|---|
-| `exec()` | No function by this name. `WorkflowEngine.start_run(request_text, user_identity=..., session_id=...)` creates a run; `WorkflowEngine.advance(run_id)` processes the next workflow operation. |
-| `exec_plan()` | No function by this name. `Planner.create_implementation_plan(...)` creates the typed plan; it does not execute that plan. The current Builder path is model-backed and is not a compliant substitute. |
-| `check_point()` | No function by this name. `capture_source_checkpoint(root)` captures repository identity and file hashes and returns `SourceCheckpoint`. |
-| `memory_store()` | No function by this name. `MemoryStore.write(path, content, run_id=...)` appends an immutable memory revision. |
+| `create()` | Construct a new artifact or structured output. |
+| `exec()` | Begin or execute work. |
+| `plan()` | Define the work, its steps, dependencies, and expected results. It does not execute the plan. |
+| `discovery()` | Inspect sources and identify existing files, capabilities, constraints, and gaps. |
+| `read()` | Retrieve existing content or state without changing it. |
+| `write()` | Persist or change content at an authorized destination. |
 
-Use the requested names when referring to the intended API. Do not claim they are callable or that they ran until the corresponding functions are implemented and an actual result is returned.
+Do not conflate `create()` with `write()`, or `plan()` with `exec()`. A `SessionResult` is the output and telemetry from an execution; it is not the operation that begins work and is not a second workflow input.
+
+## Current Implementation Mapping
+
+These are the concrete names currently present in this branch. They are implementation details, not replacements for the basic vocabulary.
+
+| Basic operation | Current implementation |
+|---|---|
+| `create()` | No generic `create()` function. Specific producers create typed artifacts, such as `Planner.create_implementation_plan(...)`. |
+| `exec()` | No generic `exec()` function. `WorkflowEngine.start_run(...)` creates the run; `WorkflowEngine.advance(run_id)` processes the next workflow operation. |
+| `plan()` | `Planner.create_implementation_plan(...)` returns the typed plan; it does not execute it. |
+| `discovery()` | No separate `discovery()` entrypoint exists in this branch's target package tree. |
+| `read()` | The registered `source_read` / `memory_read` capabilities and `MemoryStore.read(...)` provide read operations within their defined scopes. |
+| `write()` | `MemoryStore.write(...)` appends an immutable memory revision. This is Application-side storage, not a Builder model tool. |
+
+Checkpoint capture is a specific operation implemented by `capture_source_checkpoint(root)`; it is not a reason to introduce a compound `check_point()` name into the basic vocabulary. No generic plan-execution function is currently implemented. The model-backed Builder path is not a compliant substitute. Do not claim an operation ran until its actual implementation returns a result.
 
 ## Application Capability and Proof Boundary
 
