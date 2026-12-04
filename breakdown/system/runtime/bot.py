@@ -170,15 +170,25 @@ class BreakdownBot:
             run_id=run_id,
             auto_approve=auto_approve,
         )
+        async def next_event() -> tuple[bool, BotEvent | None]:
+            try:
+                return True, await anext(stream)
+            except StopAsyncIteration:
+                return False, None
+
+        async def close_stream() -> None:
+            await stream.aclose()
+
         with asyncio.Runner() as runner:
             try:
                 while True:
-                    try:
-                        yield runner.run(anext(stream))
-                    except StopAsyncIteration:
-                        return
+                    has_event, event = runner.run(next_event())
+                    if not has_event:
+                        break
+                    assert event is not None
+                    yield event
             finally:
-                runner.run(stream.aclose())
+                runner.run(close_stream())
 
     async def astream(
         self,
@@ -298,6 +308,48 @@ class BreakdownBot:
                     message=f"Run {run_id} terminated with outcome: {outcome}",
                     payload={"terminal_outcome": outcome, "reason": record.reason},
                 )
+
+    async def arun(
+        self,
+        task: str,
+        *,
+        user_identity: str = "user",
+        session_id: str | None = None,
+        run_id: str | None = None,
+        auto_approve: bool = False,
+    ) -> BotRunResult:
+        """Run asynchronously and return the aggregate BotRunResult."""
+        events = [
+            event
+            async for event in self.astream(
+                task,
+                user_identity=user_identity,
+                session_id=session_id,
+                run_id=run_id,
+                auto_approve=auto_approve,
+            )
+        ]
+        active_run_id = events[0].run_id if events else (run_id or "unknown")
+        record: RunRecord = await asyncio.to_thread(self.engine._reload, active_run_id)
+
+        pending_stage = None
+        allowed_actions: tuple[str, ...] = ()
+        if record.state is RunState.AWAITING_DECISION and record.current_stage:
+            stage_def = self.engine.definition.get_stage(record.current_stage)
+            pending_stage = record.current_stage
+            allowed_actions = tuple(stage_def.options)
+
+        summary = f"Run {active_run_id} state={record.state.value} outcome={record.terminal_outcome or 'none'}"
+        return BotRunResult(
+            run_id=active_run_id,
+            session_id=session_id,
+            status=record.state.value,
+            current_stage=record.current_stage,
+            pending_approval=pending_stage,
+            allowed_actions=allowed_actions,
+            events=tuple(events),
+            report_summary=summary,
+        )
 
     def run(
         self,
