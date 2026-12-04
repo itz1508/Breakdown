@@ -220,6 +220,24 @@ def test_bot_sync_runner_reused_across_resume(test_repo: Path) -> None:
         bot.close()
 
 
+def test_async_bot_cannot_move_between_event_loops(test_repo: Path) -> None:
+    import asyncio
+
+    bot = BreakdownBot.from_settings(Settings(target_repo=test_repo), offline_demo=True)
+
+    async def use_and_close() -> None:
+        assert await bot.aget_repo_baseline("missing-repository") is None
+        await bot.aclose()
+
+    asyncio.run(use_and_close())
+
+    async def reuse_on_another_loop() -> None:
+        with pytest.raises(RuntimeError, match="original event loop"):
+            await bot.aget_repo_baseline("missing-repository")
+
+    asyncio.run(reuse_on_another_loop())
+
+
 def test_live_engine_requires_async_progression(test_repo: Path) -> None:
     bot = BreakdownBot.from_settings(Settings(target_repo=test_repo), offline_demo=True)
     bot.engine.runtime_kind = "live_openai"
