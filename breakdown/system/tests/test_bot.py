@@ -64,11 +64,15 @@ async def test_bot_astream_uses_async_engine(test_repo: Path) -> None:
 
 async def test_bot_async_auto_approval_uses_async_decision(test_repo: Path) -> None:
     bot = BreakdownBot.from_settings(Settings(target_repo=test_repo), offline_demo=True)
+    original_arecord = bot.engine.arecord_decision
+    async_calls = 0
 
-    def reject_sync_decision(*args, **kwargs):
-        raise AssertionError("async stream must use WorkflowEngine.arecord_decision()")
+    async def observe_async_decision(*args, **kwargs):
+        nonlocal async_calls
+        async_calls += 1
+        return await original_arecord(*args, **kwargs)
 
-    bot.engine.record_decision = reject_sync_decision  # type: ignore[method-assign]
+    bot.engine.arecord_decision = observe_async_decision  # type: ignore[method-assign]
     try:
         events = [
             event
@@ -78,6 +82,7 @@ async def test_bot_async_auto_approval_uses_async_decision(test_repo: Path) -> N
         await bot.aclose()
 
     event_types = [event.event_type for event in events]
+    assert async_calls == 2
     assert "decision_recorded" in event_types
     assert event_types[-1] == "completed"
 
