@@ -9,6 +9,7 @@ Learns the hosting and multi-agent patterns from Claude Agent SDK and Managed Ag
 
 from __future__ import annotations
 
+import asyncio
 import re
 from collections.abc import AsyncIterator, Iterator, Mapping
 from datetime import UTC, datetime
@@ -157,12 +158,42 @@ class BreakdownBot:
         run_id: str | None = None,
         auto_approve: bool = False,
     ) -> Iterator[BotEvent]:
-        """Execute task yielding streaming BotEvents."""
+        """Synchronous adapter over the async event stream.
+
+        One Runner keeps a single event loop alive for the full stream, including
+        auto-approval continuations that may reuse the same async backend client.
+        """
+        stream = self.astream(
+            task,
+            user_identity=user_identity,
+            session_id=session_id,
+            run_id=run_id,
+            auto_approve=auto_approve,
+        )
+        with asyncio.Runner() as runner:
+            try:
+                while True:
+                    try:
+                        yield runner.run(anext(stream))
+                    except StopAsyncIteration:
+                        return
+            finally:
+                runner.run(stream.aclose())
+
+    async def astream(
+        self,
+        task: str,
+        *,
+        user_identity: str = "user",
+        session_id: str | None = None,
+        run_id: str | None = None,
+        auto_approve: bool = False,
+    ) -> AsyncIterator[BotEvent]:
+        """Asynchronously stream events without blocking the caller's event loop."""
         intent = self.parse_intent(task)
 
-        # Start or resume run
         if run_id is None:
-            record = self.engine.start_run(task, user_identity=user_identity, session_id=session_id)
+            record = await self.engine.astart_run(task, user_identity=user_identity, session_id=session_id)
             run_id = record.run_id
             yield BotEvent(
                 event_type="bot_started",
@@ -179,7 +210,7 @@ class BreakdownBot:
                 payload=intent,
             )
         else:
-            record = self.engine._reload(run_id)
+            record = await asyncio.to_thread(self.engine._reload, run_id)
             yield BotEvent(
                 event_type="bot_started",
                 run_id=run_id,
@@ -188,8 +219,7 @@ class BreakdownBot:
                 payload={"task": task},
             )
 
-        # Advance loop
-        while record.state not in (RunState.TERMINAL,):
+        while record.state is not RunState.TERMINAL:
             current_stage = record.current_stage or "unknown"
             yield BotEvent(
                 event_type="stage_started",
@@ -199,13 +229,12 @@ class BreakdownBot:
                 message=f"Advancing stage '{current_stage}'",
             )
 
-            record = self.engine.advance(run_id)
+            record = await self.engine.aadvance(run_id)
 
             if record.state is RunState.AWAITING_DECISION:
                 stage_id = record.current_stage or "unknown"
                 stage_def = self.engine.definition.get_stage(stage_id)
                 options = tuple(stage_def.options)
-
                 yield BotEvent(
                     event_type="approval_needed",
                     run_id=run_id,
@@ -216,7 +245,8 @@ class BreakdownBot:
                 )
 
                 if auto_approve and "approve" in options:
-                    record = self.engine.record_decision(
+                    record = await asyncio.to_thread(
+                        self.engine.record_decision,
                         run_id,
                         action="approve",
                         user_identity="bot_auto_approve",
@@ -231,9 +261,7 @@ class BreakdownBot:
                         payload={"action": "approve"},
                     )
                     continue
-                else:
-                    # Paused at awaiting decision for user input
-                    break
+                break
 
             yield BotEvent(
                 event_type="stage_completed",
@@ -244,7 +272,6 @@ class BreakdownBot:
                 payload={"state": record.state.value, "terminal_outcome": record.terminal_outcome},
             )
 
-        # Terminal events
         if record.state is RunState.TERMINAL:
             outcome = record.terminal_outcome or "completed"
             if outcome in ("succeeded", "success"):
@@ -271,25 +298,6 @@ class BreakdownBot:
                     message=f"Run {run_id} terminated with outcome: {outcome}",
                     payload={"terminal_outcome": outcome, "reason": record.reason},
                 )
-
-    async def astream(
-        self,
-        task: str,
-        *,
-        user_identity: str = "user",
-        session_id: str | None = None,
-        run_id: str | None = None,
-        auto_approve: bool = False,
-    ) -> AsyncIterator[BotEvent]:
-        """Asynchronously stream BotEvents."""
-        for event in self.run_stream(
-            task,
-            user_identity=user_identity,
-            session_id=session_id,
-            run_id=run_id,
-            auto_approve=auto_approve,
-        ):
-            yield event
 
     def run(
         self,
