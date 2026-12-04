@@ -125,15 +125,35 @@ class BreakdownBot:
         force_unlock: bool = False,
         agent_types: Mapping[str, Any] | None = None,
     ) -> BreakdownBot:
-        """Construct the bot without blocking an active event loop during bootstrap."""
-        return await asyncio.to_thread(
-            cls.from_settings,
-            settings,
-            offline_demo=offline_demo,
-            task_text=task_text,
-            force_unlock=force_unlock,
-            agent_types=agent_types,
+        """Construct the bot without blocking; release its lock if construction is cancelled."""
+        worker = asyncio.create_task(
+            asyncio.to_thread(
+                cls.from_settings,
+                settings,
+                offline_demo=offline_demo,
+                task_text=task_text,
+                force_unlock=force_unlock,
+                agent_types=agent_types,
+            )
         )
+        cancelled = False
+        while True:
+            try:
+                bot = await asyncio.shield(worker)
+                break
+            except asyncio.CancelledError:
+                cancelled = True
+            except Exception as exc:
+                if cancelled:
+                    raise asyncio.CancelledError from exc
+                raise
+
+        if cancelled:
+            try:
+                await bot.aclose()
+            finally:
+                raise asyncio.CancelledError
+        return bot
 
     def parse_intent(self, task: str) -> dict[str, Any]:
         """Classify user task intent (e.g. 'go research', 'go plan', full workflow)."""
