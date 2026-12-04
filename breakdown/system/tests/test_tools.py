@@ -109,12 +109,9 @@ def test_registry_exposes_model_callable_tools() -> None:
 def test_role_allowlists_match_matrix() -> None:
     assert ROLE_TOOL_ALLOWLIST["builder"] == ()  # builder never reads or writes memory
     assert set(ROLE_TOOL_ALLOWLIST["researcher"]) == {
-        "source_search",
-        "source_read",
         "memory_list",
         "memory_read",
         "memory_search",
-        "semantic_search",
     }
     assert "capability_inspect" in ROLE_TOOL_ALLOWLIST["auditor"]
     assert "semantic_search" in ROLE_TOOL_ALLOWLIST["auditor"]
@@ -153,3 +150,31 @@ def test_web_search_is_unavailable_without_a_provider() -> None:
         web_search(WebSearchRequest(query="pytest fixture patterns"))
     assert "web_search" not in TOOLS
     assert "web_search" not in ROLE_TOOL_ALLOWLIST["researcher"]
+
+
+def test_skill_tool_inventories_match_role_allowlists() -> None:
+    skill_paths = {
+        "auditor": Path(__file__).resolve().parents[2] / "auditor" / "SKILL.md",
+        "researcher": Path(__file__).resolve().parents[2] / "researcher" / "SKILL.md",
+        "coder": Path(__file__).resolve().parents[2] / "coder" / "SKILL.md",
+        "planner": Path(__file__).resolve().parents[2] / "planner" / "SKILL.md",
+        "builder": Path(__file__).resolve().parents[2] / "planner" / "builder" / "SKILL.md",
+    }
+    for role, path in skill_paths.items():
+        content = path.read_text(encoding="utf-8")
+        assert "## Model-callable Tools" in content, f"{role}: missing Model-callable Tools section"
+        inside = False
+        declared: set[str] = set()
+        for line in content.splitlines():
+            if line.strip() == "## Model-callable Tools":
+                inside = True
+                continue
+            if inside and line.startswith("## "):
+                break
+            if inside and line.startswith("| " + chr(96)) and line.count(chr(96)) >= 2:
+                declared.add(line.split(chr(96), 2)[1])
+        assert declared == set(ROLE_TOOL_ALLOWLIST[role]), (
+            f"{role}: SKILL.md tool list {sorted(declared)} diverges from "
+            f"ROLE_TOOL_ALLOWLIST {sorted(ROLE_TOOL_ALLOWLIST[role])}"
+        )
+        assert declared <= set(TOOLS), f"{role}: SKILL.md declares an unregistered model tool"
