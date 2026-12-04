@@ -38,6 +38,7 @@ def test_bot_parse_intent(test_repo: Path) -> None:
     r5 = bot.parse_intent("Add divide function with unit tests")
     assert r5["mode"] == "workflow"
     assert r5["query"] == "Add divide function with unit tests"
+    bot.close()
 
 
 async def test_bot_astream_uses_async_engine(test_repo: Path) -> None:
@@ -129,6 +130,7 @@ def test_bot_run_pause_at_approval(test_repo: Path) -> None:
     assert "intent_resolved" in event_types
     assert "stage_started" in event_types
     assert "approval_needed" in event_types
+    bot.close()
 
 
 def test_bot_run_auto_approve_full_cycle(test_repo: Path) -> None:
@@ -147,6 +149,7 @@ def test_bot_run_auto_approve_full_cycle(test_repo: Path) -> None:
     final_event = events[-1]
     assert final_event.event_type == "completed"
     assert final_event.payload.get("terminal_outcome") in ("success", "succeeded")
+    bot.close()
 
 
 def test_bot_cli_stream(test_repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -181,6 +184,7 @@ def test_bot_decide_cancel_transitions_to_terminal(test_repo: Path) -> None:
     record = bot.decide(result.run_id, "cancel", reason="user cancelled via bot")
     assert record.state == RunState.TERMINAL
     assert record.terminal_outcome == "cancelled"
+    bot.close()
 
 
 def test_bot_persists_and_retrieves_repo_baseline(test_repo: Path) -> None:
@@ -201,3 +205,4 @@ def test_bot_persists_and_retrieves_repo_baseline(test_repo: Path) -> None:
     baseline = bot.get_repo_baseline(repo_id)
     assert baseline is not None
     assert len(baseline.entries) >= 1
+    bot.close()
