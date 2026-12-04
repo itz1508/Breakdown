@@ -182,7 +182,9 @@ class Runtime:
     coding_backend: Any | None = None
 
     def close(self) -> None:
-        """Synchronous compatibility boundary for callers outside an event loop."""
+        """Synchronous compatibility boundary for sync-only runtimes."""
+        if self.engine.runtime_kind == "live_openai":
+            raise RuntimeError("live runtimes must use await aclose() to close AsyncOpenAI on its owning event loop")
         try:
             asyncio.get_running_loop()
         except RuntimeError:
