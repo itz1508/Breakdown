@@ -27,6 +27,16 @@ The implemented Python output is `ResearchExecutionOutput`, containing a `Resear
 
 Use only parameters and artifacts actually supplied by Runtime. Do not invent missing references, approvals, budget fields, or independent conversation inputs. A missing required input must remain blocked or unresolved according to the actual operation contract.
 
+## Model-callable Tools
+
+Researcher receives only the following registered, read-only memory tools. They provide prior-run context, not external research retrieval or independent source proof.
+
+| Tool | Purpose |
+|---|---|
+| `memory_list` | List prior-run memory documents |
+| `memory_read` | Read a prior-run memory document |
+| `memory_search` | Search prior-run memory content |
+
 ## Steps
 
 ### Step 1: Confirm the approved scope
