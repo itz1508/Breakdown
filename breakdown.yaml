@@ -26,9 +26,15 @@ definition:
         completes_before: plan_approval
       purpose: Prepare the exact finalized package for explicit user confirmation.
       implementation_status: partially_wired
-      tool:
+      operation:
         id: verify_all
-        kind: tool
+        kind: application_operation
+        model_callable: false
+        runtime_entrypoint: null
+        current_runtime_path:
+        - WorkflowEngine._freeze_and_preflight
+        - freeze_plan
+        - run_preflight
         purpose: Validate the finalized package, establish its integrity seal, and return confirmation details.
         ordered_operations:
         - run_preflight
@@ -37,6 +43,26 @@ definition:
         - generate_confirmation_id
         - compute_combined_seal_sha256
         - persist_preconfirmation_seal
+        # Bind existing Python implementations without exposing them as tools.
+        operation_bindings:
+          run_preflight:
+            implementation: breakdown.system.runtime.planning_ops.run_preflight
+            status: implemented
+          compute_plan_sha256:
+            implementation: breakdown.system.storage.canonical.frozen_plan_hash
+            status: implemented_with_checkpoint_and_definition_binding
+          compute_source_checkpoint_sha256:
+            implementation: breakdown.system.storage.canonical.source_checkpoint_hash
+            status: implemented
+          generate_confirmation_id:
+            implementation: null
+            status: not_implemented
+          compute_combined_seal_sha256:
+            implementation: null
+            status: not_implemented
+          persist_preconfirmation_seal:
+            implementation: null
+            status: not_implemented
         outputs:
         - preflight_result
         - confirmation_id
@@ -95,7 +121,7 @@ definition:
         - preflight_check
         - pending_decision_artifact_binding
       runtime_work_remaining:
-        - unified_verify_all_tool
+        - unified_verify_all_application_operation
         - confirmation_id_and_preconfirmation_seal_persistence
         - background_integrity_monitoring_while_awaiting_confirmation
         - mutation_release_check_against_confirmation_id_and_seal
