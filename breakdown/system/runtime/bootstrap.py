@@ -21,6 +21,7 @@ from typing import Any, Literal
 from breakdown.shared.models import CodingBackend, ContractKind, RoleBackend, Settings, WorkflowDefinition
 from breakdown.system.memory import MemoryStore
 from breakdown.system.runtime.approvals import ApprovalManager
+from breakdown.system.runtime.async_io import run_blocking_io
 from breakdown.system.runtime.bindings import BackendBindingStore, BindingNotValid, validate_binding
 from breakdown.system.runtime.contracts import (
     build_contract_registry,
@@ -211,9 +212,9 @@ class Runtime:
                 if hasattr(backend, "aclose"):
                     await backend.aclose()
                 elif hasattr(backend, "close"):
-                    await asyncio.to_thread(backend.close)
+                    await run_blocking_io(backend.close)
         finally:
-            await asyncio.to_thread(self.lock.release)
+            await run_blocking_io(self.lock.release)
 
 
 def build_runtime(
