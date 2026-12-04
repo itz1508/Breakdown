@@ -84,7 +84,13 @@ class BreakdownBot:
         force_unlock: bool = False,
         agent_types: Mapping[str, Any] | None = None,
     ) -> BreakdownBot:
-        """Construct a BreakdownBot using standard bootstrap wiring."""
+        """Construct a BreakdownBot synchronously outside an event loop."""
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+        else:
+            raise RuntimeError("from_settings() cannot run inside an event loop; await afrom_settings() instead")
         if offline_demo:
             from breakdown.system.runtime.demo import OfflineDemoCodingBackend, OfflineDemoRoleBackend
 
