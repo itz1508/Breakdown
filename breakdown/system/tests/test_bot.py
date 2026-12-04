@@ -190,6 +190,15 @@ def test_bot_run_pause_at_approval(test_repo: Path) -> None:
     bot.close()
 
 
+def test_bot_close_before_live_execution_uses_cleanup_loop(test_repo: Path) -> None:
+    bot = BreakdownBot.from_settings(Settings(target_repo=test_repo), offline_demo=True)
+    bot.engine.runtime_kind = "live_openai"
+
+    # No request has used the async client yet, so close owns a one-shot cleanup loop.
+    bot.close()
+    assert not (test_repo / Settings(target_repo=test_repo).state_root / "lock").exists()
+
+
 def test_bot_sync_runner_reused_across_resume(test_repo: Path) -> None:
     bot = BreakdownBot.from_settings(Settings(target_repo=test_repo), offline_demo=True)
     try:
