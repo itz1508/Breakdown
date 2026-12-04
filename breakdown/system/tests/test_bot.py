@@ -133,6 +133,37 @@ def test_bot_run_pause_at_approval(test_repo: Path) -> None:
     bot.close()
 
 
+def test_bot_sync_runner_reused_across_resume(test_repo: Path) -> None:
+    bot = BreakdownBot.from_settings(Settings(target_repo=test_repo), offline_demo=True)
+    try:
+        paused = bot.run("Add subtract to calc.py", auto_approve=False)
+        runner = bot._sync_runner
+        assert runner is not None
+        assert paused.status == "awaiting_decision"
+
+        bot.decide(paused.run_id, "approve")
+        completed = bot.run(
+            "continue the approved request",
+            run_id=paused.run_id,
+            auto_approve=True,
+        )
+
+        assert bot._sync_runner is runner
+        assert completed.status == "terminal"
+    finally:
+        bot.close()
+
+
+def test_live_engine_requires_async_progression(test_repo: Path) -> None:
+    bot = BreakdownBot.from_settings(Settings(target_repo=test_repo), offline_demo=True)
+    bot.engine.runtime_kind = "live_openai"
+    try:
+        with pytest.raises(RuntimeError, match="live runtimes must use await aadvance"):
+            bot.engine.advance("run-unused")
+    finally:
+        bot.close()
+
+
 def test_bot_run_auto_approve_full_cycle(test_repo: Path) -> None:
     settings = Settings(target_repo=test_repo)
     bot = BreakdownBot.from_settings(settings, offline_demo=True)
