@@ -108,6 +108,26 @@ class BreakdownBot:
             )
         return cls(runtime)
 
+    @classmethod
+    async def afrom_settings(
+        cls,
+        settings: Settings,
+        *,
+        offline_demo: bool = False,
+        task_text: str = "",
+        force_unlock: bool = False,
+        agent_types: Mapping[str, Any] | None = None,
+    ) -> BreakdownBot:
+        """Construct the bot without blocking an active event loop during bootstrap."""
+        return await asyncio.to_thread(
+            cls.from_settings,
+            settings,
+            offline_demo=offline_demo,
+            task_text=task_text,
+            force_unlock=force_unlock,
+            agent_types=agent_types,
+        )
+
     def parse_intent(self, task: str) -> dict[str, Any]:
         """Classify user task intent (e.g. 'go research', 'go plan', full workflow)."""
         stripped = task.strip()
@@ -129,6 +149,10 @@ class BreakdownBot:
     def get_repo_baseline(self, repository_identity: str) -> BaselineMap | None:
         """Inspect cached baseline map in cross-session memory store."""
         return get_baseline_map(self.memory, repository_identity)
+
+    async def aget_repo_baseline(self, repository_identity: str) -> BaselineMap | None:
+        """Read cross-session memory without blocking the caller's event loop."""
+        return await asyncio.to_thread(get_baseline_map, self.memory, repository_identity)
 
     def _get_sync_runner(self) -> asyncio.Runner:
         """Return the persistent event loop used by synchronous bot adapters."""
