@@ -8,15 +8,15 @@ description: Intended CodeFile-producing operation; current repository implement
 
 The target workflow contract expects Coder to produce one complete staged `CodeFile` artifact for one assigned task. Coder must not write to the target repository, change unassigned tests, choose architecture, add dependencies, or expand target paths.
 
-## Runtime Entry Point (Python; not a model tool)
+## Operation Entry Point (Python; not a model tool)
 
 `Coder.analyze_code(input_value: CodeAnalysisRequest, context: StageContext) -> CodeAnalysisEvidence`
 
-Runtime invokes this method through `activate_role_contract()`. It calls the internal `generate_structured()` helper and returns `CodeAnalysisEvidence`. This is a read-only analysis operation, not the intended CodeFile-producing operation.
+The Application dispatches this method through `activate_role_contract()`. It calls the internal `generate_structured()` helper and returns `CodeAnalysisEvidence`. This is a read-only analysis operation, not the intended CodeFile-producing operation.
 
-The live adapter uses OpenAI-compatible Chat Completions `tool_calls`. This branch does not implement Anthropic Messages `tool_use` blocks or Anthropic Tool Runner APIs. The model receives only registered entries from `TOOLS` included in Coder's role grant. Python runtime methods and `generate_structured()` are not model-callable tools.
+The live adapter uses OpenAI-compatible Chat Completions `tool_calls`. This branch does not implement Anthropic Messages `tool_use` blocks or Anthropic Tool Runner APIs. The model receives only registered entries from `TOOLS` included in Coder's role grant. Python Application methods and `generate_structured()` are not model-callable tools.
 
-## Runtime Implementation Gap
+## Implementation Gap
 
 The target CodeFile contract is not implemented. There is no `store_code_file()` function, CodeFile artifact writer, `static_parse()` function, or `verify_contract()` function in this branch. Do not claim that CodeFile content has been created, stored, statically parsed, contract-verified, or hashed. A CodeFile-producing task remains blocked until these concrete implementation paths and their schemas are present.
 
