@@ -65,6 +65,39 @@ async def test_afrom_settings_releases_lock_when_cancelled(test_repo: Path, monk
         await task
     assert not lock_path.exists()
 
+async def test_astart_run_terminalizes_run_when_cancelled(test_repo: Path) -> None:
+    import asyncio
+    import threading
+    from breakdown.shared.models import RunState
+
+    bot = await BreakdownBot.afrom_settings(Settings(target_repo=test_repo), offline_demo=True)
+    original_start = bot.engine.start_run
+    started = threading.Event()
+    release = threading.Event()
+
+    def delayed_start(*args, **kwargs):
+        started.set()
+        release.wait()
+        return original_start(*args, **kwargs)
+
+    bot.engine.start_run = delayed_start  # type: ignore[method-assign]
+    try:
+        task = asyncio.create_task(bot.engine.astart_run("request", user_identity="test"))
+        assert await asyncio.to_thread(started.wait, 1.0)
+        task.cancel()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        run_ids = bot.engine.stores.runs.list_runs()
+        assert len(run_ids) == 1
+        stored = bot.engine.stores.runs.load(run_ids[0])
+        assert stored is not None
+        assert stored[1].state is RunState.TERMINAL
+        assert stored[1].terminal_outcome == "cancelled"
+    finally:
+        release.set()
+        await bot.aclose()
+
 async def test_bot_astream_uses_async_engine(test_repo: Path) -> None:
     bot = await BreakdownBot.afrom_settings(Settings(target_repo=test_repo), offline_demo=True)
 
