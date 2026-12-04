@@ -148,13 +148,26 @@ class BreakdownBot:
         return {"mode": mode, "query": query or stripped}
 
     def get_repo_baseline(self, repository_identity: str) -> BaselineMap | None:
-        """Inspect cached baseline map in cross-session memory store."""
+        """Inspect cached baseline map synchronously outside an event loop."""
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+        else:
+            raise RuntimeError("get_repo_baseline() cannot run inside an event loop; await aget_repo_baseline()")
+        if self._async_mode_used:
+            raise RuntimeError("this bot used async methods; await aget_repo_baseline()")
         return get_baseline_map(self.memory, repository_identity)
 
     async def aget_repo_baseline(self, repository_identity: str) -> BaselineMap | None:
         """Read cross-session memory without blocking the caller's event loop."""
-        self._async_mode_used = True
+        self._claim_async_mode()
         return await asyncio.to_thread(get_baseline_map, self.memory, repository_identity)
+
+    def _claim_async_mode(self) -> None:
+        if self._sync_runner is not None:
+            raise RuntimeError("do not mix sync and async APIs on one bot instance")
+        self._async_mode_used = True
 
     def _get_sync_runner(self) -> asyncio.Runner:
         """Return the persistent event loop used by synchronous bot adapters."""
@@ -262,7 +275,7 @@ class BreakdownBot:
         """Asynchronously stream events without blocking the caller's event loop."""
         running_loop = asyncio.get_running_loop()
         if self._sync_runner is None:
-            self._async_mode_used = True
+            self._claim_async_mode()
         elif self._sync_runner.get_loop() is not running_loop:
             raise RuntimeError("do not mix sync and async APIs on one bot instance")
         intent = self.parse_intent(task)
@@ -466,7 +479,7 @@ class BreakdownBot:
         reason: str = "",
     ) -> RunRecord:
         """Record a decision without blocking the caller's event loop."""
-        self._async_mode_used = True
+        self._claim_async_mode()
         return await self.engine.arecord_decision(
             run_id,
             action=action,
@@ -482,7 +495,15 @@ class BreakdownBot:
         user_identity: str = "user",
         reason: str = "",
     ) -> RunRecord:
-        """Record decision on a pending approval and update workflow lifecycle."""
+        """Record decision synchronously outside an active event loop."""
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+        else:
+            raise RuntimeError("decide() cannot run inside an event loop; await adecide() instead")
+        if self._async_mode_used:
+            raise RuntimeError("this bot used async methods; await adecide() instead")
         return self.engine.record_decision(
             run_id,
             action=action,
