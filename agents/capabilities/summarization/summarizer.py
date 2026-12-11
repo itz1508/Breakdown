@@ -1,4 +1,4 @@
-"""Async guided and hierarchical session summarization with deterministic coverage."""
+"""Async guided and hierarchical summarization with deterministic validation."""
 
 from __future__ import annotations
 
@@ -15,13 +15,17 @@ from agents._support import invoke
 from .contracts import (
     SessionEvent,
     SessionSummary,
+    SourceSummary,
+    SourceSummaryDraft,
+    SourceSummaryInput,
+    SourceSummaryMetadata,
     SummaryDraft,
     SummaryInput,
     SummaryItem,
     SummaryMetadata,
     SummaryResult,
 )
-from .prompts import chunk_prompt
+from .prompts import chunk_prompt, source_prompt
 
 
 class SummarizationError(RuntimeError):
@@ -36,6 +40,17 @@ def draft_schema() -> dict[str, Any]:
             **SummaryDraft.model_json_schema()["properties"],
         },
         "required": list(SummaryDraft.model_json_schema()["required"]),
+        "additionalProperties": False,
+    }
+
+
+def source_draft_schema() -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": {
+            **SourceSummaryDraft.model_json_schema()["properties"],
+        },
+        "required": list(SourceSummaryDraft.model_json_schema()["required"]),
         "additionalProperties": False,
     }
 
@@ -284,3 +299,71 @@ class SessionSummarizer:
             raise
         except Exception as exc:
             raise SummarizationError(f"summary validation failed: {type(exc).__name__}") from exc
+
+    async def summarize_sources(self, request: SourceSummaryInput) -> SourceSummary:
+        serialized_segments = _canonical([segment.model_dump() for segment in request.segments])
+        prompt = source_prompt(
+            objective=request.objective,
+            source_kind=request.source_kind,
+            identifiers=request.required_identifiers,
+            serialized_segments=serialized_segments,
+        )
+        try:
+            result = await invoke(self.summarize_fn, prompt, timeout=self.timeout)
+            if isinstance(result, str):
+                result = json.loads(result)
+            if isinstance(result, dict):
+                result.setdefault("exact_identifiers", dict(request.required_identifiers))
+            draft = SourceSummaryDraft.model_validate(result)
+        except Exception as exc:
+            raise SummarizationError(
+                f"source summary generation failed: {type(exc).__name__}",
+            ) from exc
+
+        allowed = {segment.segment_id: segment for segment in request.segments}
+        for item in draft.all_items():
+            if not set(item.source_segment_ids).issubset(allowed):
+                raise SummarizationError(
+                    "source summary cited a segment outside the supplied input",
+                )
+            primary = allowed[item.source_segment_ids[0]]
+            if item.source_position != primary.position:
+                raise SummarizationError("source summary changed the supplied chronology")
+            if item.role != primary.role:
+                raise SummarizationError("source summary changed the source role attribution")
+            if item.source_ref != primary.source_ref:
+                raise SummarizationError("source summary changed the source reference")
+            if (
+                request.source_kind == "selected_conversation"
+                and item.classification == "decision"
+                and primary.role != "user"
+            ):
+                raise SummarizationError(
+                    "source summary promoted non-user content to a user decision",
+                )
+        if set(draft.exact_identifiers) - set(request.required_identifiers):
+            raise SummarizationError("source summary invented an identifier field")
+        for key, expected in request.required_identifiers.items():
+            if draft.exact_identifiers.get(key) != expected:
+                raise SummarizationError(
+                    f"source summary omitted or changed required identifier: {key}",
+                )
+
+        payload = draft.model_dump()
+        metadata = SourceSummaryMetadata(
+            summary_id=f"summary_{uuid.uuid4().hex}",
+            model=self.model,
+            input_sha256=_digest(_canonical(request.model_dump())),
+            output_sha256="",
+            source_kind=request.source_kind,
+            source_segment_ids=tuple(segment.segment_id for segment in request.segments),
+            created_at=datetime.now(UTC).isoformat(),
+        )
+        metadata.output_sha256 = _digest(_canonical({**payload, "metadata": metadata.model_dump()}))
+        payload["metadata"] = metadata
+        try:
+            return SourceSummary.model_validate(payload)
+        except Exception as exc:
+            raise SummarizationError(
+                f"source summary validation failed: {type(exc).__name__}",
+            ) from exc

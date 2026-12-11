@@ -1,78 +1,82 @@
 # Breakdown
 
-Evidence-first building blocks for a planning-only Breakdown runtime. The current
-phase ends at a validated `PlanningBundle`; it does not generate code or mutate a
-repository.
+Evidence-first summarization primitives for supplied text and selected conversations.
 
-## Current planning core
+## Active product surface
 
-- **Planning contracts:** `workflow.planning` defines `PlanningRequest`,
-  `PlanningRun`, `PlanProposal`, `SelectionDecision`, `Plan`, `Feature`,
-  `ProjectStructure`, `ValidationReport`, and `PlanningBundle`.
-- **Planning orchestration:** `workflow.planning.PlanningEngine` runs the two-step
-  flow: generate a proposal first, then resume with an exact user decision.
-- **Planning state:** `InMemoryPlanningRunStore` and `SQLitePlanningRunStore`
-  persist exact proposal revisions for multi-turn continuation.
-- **Planning summarization:** `agents.capabilities.planning.PlanningConversationSummarizer`
-  produces planning-oriented summaries and rejects citations outside the selected
-  snapshot.
-- **Evaluation and research policy:** `StaticEvaluationSourceAdapter` retrieves
-  existing evaluation context only, and `GapAwareResearchPolicy` skips or blocks
-  research without executing external lookups.
-- **Target-project inspection:** `FilesystemTargetProjectInspector` provides a
-  read-only target snapshot when an explicit target root, identity, and revision are
-  supplied.
+- **Canonical summarization capability:** `agents.capabilities.summarization` owns the typed
+  input contracts, prompt templates, provider-neutral model callable boundary, deterministic
+  application-side validation, and result construction.
+- **Supported source modes:** `SourceSummaryInput` accepts `selected_conversation` and
+  `plain_text` inputs through `SourceSegment` records.
+- **Required output behavior:** `SessionSummarizer.summarize_sources(...)` produces a concise
+  `SourceSummary` that preserves source attribution, chronology, corrections, constraints,
+  decisions, proposals, factual claims, conflicts, and open questions.
+- **Repo-local event compaction:** the same summarization capability still supports event-range
+  compaction through `SummaryInput` / `SessionSummary` for repository-local continuation flows.
+- **Provider boundary:** summarization remains provider-neutral and uses an injected callable;
+  Breakdown does not hardcode a model provider or claim live structured-generation proof without
+  an authorized provider configuration.
 
-## Reusable infrastructure
+## Distribution boundary
 
-- **Repository reads:** `SQLReadFile` and `discovery.explorer.FilesExplorer` provide
-  bounded, index-backed reads only.
-- **Document extraction:** `extract_text` remains opt-in and bounded; document
-  parsing never runs during indexing.
-- **Verification:** `workflow.verification.CommandResult` captures measured command
-  evidence; text like `pass` is not proof.
-- **Session journaling:** `EventStore` and `SessionRunner` remain reusable provider
-  plumbing. `provider_completed` is a provider-turn state, not proof of planning
-  success.
-- **Guarded chat runtime:** `system.guardrails.chat.execute_chat_request(...)`
-  remains the endorsed application-facing runtime path for guarded or traced chat
-  execution outside the planning flow.
-- **Memory:** `system.memory.MemoryStore` remains an application-owned derived-data
-  store with optimistic concurrency.
+- **Default wheel:** packages only `agents`, `agents.capabilities`, and
+  `agents.capabilities.summarization`.
+- **Removed from the active product:** the planning lifecycle, planning CLI, planning schema,
+  target-project snapshots, planning checkpoints, plan approval workflow, and planning bundle
+  contract are no longer part of the shipped distribution.
+- **Repo-local only:** `agents.workflow`, `discovery`, `observability`, `research`, `system`,
+  and historical/demo material remain in the repository for local tests or reference work, but
+  they are excluded from the default summarization wheel.
 
-For the compact traced-runtime ownership split, see `observability/index.md`.
-The MLflow tracing bridge for separate-root behavior remains available as a
-legacy compatibility observer when a request explicitly needs that mode.
+## Evaluation retrieval
 
-## Not in scope for this phase
+- The inspected planning-era retrieval path read an authorized local JSON registry only; it did
+  not read MLflow evaluation artifacts directly.
+- No verified live MLflow-backed retrieval path exists in the active summarization product.
+- Evaluation retrieval therefore remains outside the shipped core until a supported summarization
+  caller and authorized data path are established.
 
+## Repo-local workflow surfaces
+
+- `agents.workflow.session_runner`, `agents.workflow.session_contracts`, and
+  `agents.workflow.event_store` retain provider-session execution and journaling for repo-local
+  tests.
+- `agents.workflow.task_store` retains distinct receipt/token/finding persistence for
+  `agents.tools.SQLWriteTool`.
+- `agents.session` owns the command-execution evidence contract and bounded argv execution.
+- `system.memory.store` remains the canonical revisioned memory store and is not merged with
+  workflow receipts, event journals, or execution checkpoints.
+- `system.guardrails.chat.execute_chat_request(...)` remains the endorsed repo-local chat runtime
+  path outside the shipped summarization wheel.
+- `observability/index.md` remains the active tracing reference for that chat runtime, including
+  the legacy compatibility observer mode when a request explicitly needs it.
+
+## Not in scope
+
+- Planning proposals, planning bundles, or approval workflows
 - Repository mutation, patching, or code generation
-- Task CRUD, task queues, or a runtime task-master model
-- Fresh evaluator execution as part of planning
-- Automatic external research without an explicit authorized adapter
-
-Legacy task and mutation utilities may remain in the repository for compatibility,
-but they are not part of the planning flow described here.
+- Automatic external research
+- MLflow-backed evaluation retrieval claims without a verified data path
 
 ## Development
 
 Requires Python 3.11+.
 
 ```powershell
-# Windows PowerShell
+$env:UV_PROJECT_ENVIRONMENT = '.venv'
+uv sync --locked --all-groups
 & 'D:\Breakdown\scripts\setup_dev.ps1'
-
-# Cross-platform Python
 & 'D:\Breakdown\.venv\Scripts\python.exe' 'D:\Breakdown\scripts\setup_dev.py'
 ```
 
-To run checks directly:
+Direct checks:
 
 ```powershell
-& 'D:\Breakdown\.venv\Scripts\python.exe' -m pytest -q
-& 'D:\Breakdown\.venv\Scripts\python.exe' -m ruff check 'D:\Breakdown'
-& 'D:\Breakdown\.venv\Scripts\python.exe' -m pip check
+uv sync --locked --all-extras --all-groups
+uv run --no-sync pytest -q
+uv run --no-sync ruff check agents/capabilities/summarization agents/workflow agents discovery tests
 ```
 
-Pytest uses the workspace-local `.test-tmp` fallback when the host temporary
-directory is restricted.
+Pytest uses the workspace-local `.test-tmp` fallback when the host temporary directory is
+restricted.

@@ -7,9 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from agents.session import BashSession, run_command
+from agents.session import BashSession, CommandResult, run_command, valid_results
 from agents.tools import CodeExecutionTool, MCPTool
-from workflow.verification import CommandResult, valid_results
 
 
 def _env() -> dict[str, str]:

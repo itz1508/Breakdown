@@ -9,9 +9,48 @@ import subprocess
 import time
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Self
+from typing import Literal, Self
 
-from workflow.verification import CommandResult
+from pydantic import BaseModel, ConfigDict, Field
+
+VerificationStatus = Literal[
+    "completed",
+    "failed",
+    "timed_out",
+    "error",
+    "unauthorized",
+]
+
+
+class CommandResult(BaseModel):
+    """Evidence about one actual process execution."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    command: str = Field(min_length=1)
+    status: VerificationStatus
+    exit_code: int | None
+    timed_out: bool
+    duration_ms: int = Field(ge=0)
+    output: str = ""
+    stdout: str = ""
+    stderr: str = ""
+    error_code: str | None = None
+
+    @property
+    def valid(self) -> bool:
+        return (
+            self.status == "completed"
+            and self.exit_code == 0
+            and not self.timed_out
+            and self.error_code is None
+        )
+
+
+def valid_results(results: list[CommandResult], *, require_commands: bool = True) -> bool:
+    if require_commands and not results:
+        return False
+    return all(result.valid for result in results)
 
 
 def run_command(

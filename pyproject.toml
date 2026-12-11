@@ -5,28 +5,30 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "breakdown"
 version = "0.1.0"
-description = "Conversation-to-planning workflow with evidence-backed validation"
+description = "Source-grounded summarization for supplied text and selected conversations"
 requires-python = ">=3.11"
 dependencies = [
-    "openai>=1.0",
     "pydantic>=2.7,<3",
 ]
 
-[project.optional-dependencies]
+[dependency-groups]
 dev = [
+    "jsonschema>=4",
+    "mlflow>=3.0,<4",
+    "openai>=1.0",
     "pytest>=8",
     "pytest-asyncio>=0.23",
     "ruff>=0.6",
-]
-observability = [
-    "mlflow>=3.0,<4",
     "databricks-sdk>=0.20",
 ]
 
-[tool.setuptools.packages.find]
-where = ["."]
-include = ["agents*", "discovery*", "observability*", "research*", "system*", "workflow*"]
-exclude = ["tests*"]
+[tool.setuptools]
+include-package-data = false
+packages = [
+    "agents",
+    "agents.capabilities",
+    "agents.capabilities.summarization",
+]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

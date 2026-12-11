@@ -121,7 +121,7 @@ async def test_fetch_validates_final_url_and_response_limit():
 
 
 async def test_findings_require_actual_evidence(tmp_path):
-    from workflow.task_store import TaskStore
+    from agents.workflow.task_store import TaskStore
 
     db = tmp_path / "task.db"
     TaskStore(db)
@@ -135,6 +135,36 @@ async def test_findings_require_actual_evidence(tmp_path):
     assert bad["error"]["code"] == "invalid_evidence"
     with sqlite3.connect(db) as conn:
         assert conn.execute("SELECT COUNT(*) FROM findings").fetchone()[0] == 1
+
+
+async def test_findings_delegate_to_task_store_record_finding(tmp_path, monkeypatch):
+    import agents.workflow.task_store as task_store_module
+
+    calls: dict[str, object] = {}
+
+    class StubTaskStore:
+        def __init__(self, db_path):
+            calls["db_path"] = str(db_path)
+
+        def record_finding(self, claim, source, excerpt, evidence):
+            calls["record_finding"] = (claim, source, excerpt, evidence)
+            return 99
+
+        def begin_invocation(self, **kwargs):
+            raise AssertionError("unexpected begin_invocation call")
+
+        def complete_invocation(self, **kwargs):
+            raise AssertionError("unexpected complete_invocation call")
+
+    monkeypatch.setattr(task_store_module, "TaskStore", StubTaskStore)
+    writer = SQLWriteTool(
+        str(tmp_path / "task.db"),
+        evidence_resolver=lambda source: "version 2.14" if source == "inv1" else None,
+    )
+    finding = {"claim": "pydantic v2", "source": "inv1", "excerpt": "2.14"}
+    result = json.loads(await writer.execute("finding", finding))
+    assert result == {"ok": True, "finding_id": 99, "validated": True}
+    assert calls["record_finding"] == ("pydantic v2", "inv1", "2.14", "version 2.14")
 
 
 def test_registry_excludes_write_tools():
@@ -158,7 +188,7 @@ def test_tool_definitions_are_openai_compatible(repo_db: str):
 
 
 def test_task_store_schema_and_indexed_imports(tmp_path, repo_db: str):
-    from workflow.task_store import TaskStore
+    from agents.workflow.task_store import TaskStore
 
     TaskStore(tmp_path / "task.db")
     with sqlite3.connect(tmp_path / "task.db") as conn:

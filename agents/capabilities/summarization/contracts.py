@@ -1,4 +1,4 @@
-"""Contracts for summarizing public workflow events, not private reasoning."""
+"""Contracts for source-grounded summarization, not private reasoning."""
 
 from __future__ import annotations
 
@@ -9,6 +9,16 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 class Contract(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+def _dedupe(values: list[str] | tuple[str, ...]) -> tuple[str, ...]:
+    seen: set[str] = set()
+    result: list[str] = []
+    for value in values:
+        if value not in seen:
+            seen.add(value)
+            result.append(value)
+    return tuple(result)
 
 
 class SessionEvent(Contract):
@@ -146,4 +156,180 @@ class SummaryResult(Contract):
 
     summary: SessionSummary
     kept_events: list[SessionEvent] = Field(default_factory=list)
+
+
+SummaryClassification = Literal[
+    "key_fact",
+    "requirement",
+    "constraint",
+    "decision",
+    "correction",
+    "preference",
+    "proposal",
+    "factual_claim",
+    "open_question",
+    "conflict",
+    "assumption",
+]
+
+
+class SourceRef(Contract):
+    source_type: str = Field(min_length=1, max_length=64)
+    source_id: str = Field(min_length=1, max_length=200)
+    revision: str | None = Field(default=None, max_length=200)
+    location: str | None = Field(default=None, max_length=500)
+
+
+class SourceSegment(Contract):
+    segment_id: str = Field(min_length=1, max_length=200)
+    source_ref: SourceRef
+    role: Literal["user", "assistant", "tool", "system", "source"]
+    content: str = Field(min_length=1)
+    position: int = Field(ge=1)
+    timestamp: str | None = None
+    tool_call_id: str | None = Field(default=None, max_length=200)
+    tool_result_for: str | None = Field(default=None, max_length=200)
+
+
+class SourceSummaryInput(Contract):
+    objective: str = Field(min_length=1)
+    source_kind: Literal["selected_conversation", "plain_text"]
+    segments: tuple[SourceSegment, ...] = Field(min_length=1)
+    required_identifiers: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_segments(self) -> SourceSummaryInput:
+        segment_ids = tuple(segment.segment_id for segment in self.segments)
+        if len(set(segment_ids)) != len(segment_ids):
+            raise ValueError("source summary segment_ids must be unique")
+        positions = [segment.position for segment in self.segments]
+        if positions != list(range(1, len(self.segments) + 1)):
+            raise ValueError("source summary positions must be contiguous and ordered")
+        if self.source_kind == "plain_text" and any(
+            segment.role != "source" for segment in self.segments
+        ):
+            raise ValueError("plain_text source summaries accept only source-role segments")
+        call_ids = {
+            segment.tool_call_id
+            for segment in self.segments
+            if segment.tool_call_id is not None
+        }
+        for segment in self.segments:
+            if segment.tool_result_for is not None and segment.tool_result_for not in call_ids:
+                raise ValueError("tool_result_for must reference a tool_call_id in the input")
+        return self
+
+
+class SourceSummaryItem(Contract):
+    item_id: str = Field(min_length=1, max_length=200)
+    classification: SummaryClassification
+    text: str = Field(min_length=1)
+    source_segment_ids: tuple[str, ...] = Field(min_length=1)
+    source_ref: SourceRef
+    role: str = Field(min_length=1, max_length=20)
+    source_position: int = Field(ge=1)
+    supersedes_item_ids: tuple[str, ...] = ()
+    related_evaluation_ids: tuple[str, ...] = ()
+
+    @model_validator(mode="after")
+    def validate_sources(self) -> SourceSummaryItem:
+        if len(set(self.source_segment_ids)) != len(self.source_segment_ids):
+            raise ValueError("source_segment_ids must be unique")
+        self.supersedes_item_ids = _dedupe(self.supersedes_item_ids)
+        self.related_evaluation_ids = _dedupe(self.related_evaluation_ids)
+        return self
+
+
+class SourceSummaryDraft(Contract):
+    objective: str = Field(min_length=1)
+    summary_text: str = Field(min_length=1)
+    key_facts: tuple[SourceSummaryItem, ...] = ()
+    requirements: tuple[SourceSummaryItem, ...] = ()
+    constraints: tuple[SourceSummaryItem, ...] = ()
+    decisions: tuple[SourceSummaryItem, ...] = ()
+    corrections: tuple[SourceSummaryItem, ...] = ()
+    preferences: tuple[SourceSummaryItem, ...] = ()
+    proposals: tuple[SourceSummaryItem, ...] = ()
+    factual_claims: tuple[SourceSummaryItem, ...] = ()
+    assumptions: tuple[SourceSummaryItem, ...] = ()
+    conflicts: tuple[SourceSummaryItem, ...] = ()
+    open_questions: tuple[SourceSummaryItem, ...] = ()
+    exact_identifiers: dict[str, str] = Field(default_factory=dict)
+
+    def all_items(self) -> tuple[SourceSummaryItem, ...]:
+        ordered = (
+            *self.key_facts,
+            *self.requirements,
+            *self.constraints,
+            *self.decisions,
+            *self.corrections,
+            *self.preferences,
+            *self.proposals,
+            *self.factual_claims,
+            *self.assumptions,
+            *self.conflicts,
+            *self.open_questions,
+        )
+        seen: set[str] = set()
+        items: list[SourceSummaryItem] = []
+        for item in ordered:
+            if item.item_id in seen:
+                continue
+            seen.add(item.item_id)
+            items.append(item)
+        return tuple(items)
+
+
+class SourceSummaryMetadata(Contract):
+    summary_id: str
+    model: str
+    input_sha256: str
+    output_sha256: str
+    source_kind: Literal["selected_conversation", "plain_text"]
+    source_segment_ids: tuple[str, ...]
+    created_at: str
+
+
+class SourceSummary(Contract):
+    objective: str = Field(min_length=1)
+    summary_text: str = Field(min_length=1)
+    key_facts: tuple[SourceSummaryItem, ...] = ()
+    requirements: tuple[SourceSummaryItem, ...] = ()
+    constraints: tuple[SourceSummaryItem, ...] = ()
+    decisions: tuple[SourceSummaryItem, ...] = ()
+    corrections: tuple[SourceSummaryItem, ...] = ()
+    preferences: tuple[SourceSummaryItem, ...] = ()
+    proposals: tuple[SourceSummaryItem, ...] = ()
+    factual_claims: tuple[SourceSummaryItem, ...] = ()
+    assumptions: tuple[SourceSummaryItem, ...] = ()
+    conflicts: tuple[SourceSummaryItem, ...] = ()
+    open_questions: tuple[SourceSummaryItem, ...] = ()
+    exact_identifiers: dict[str, str] = Field(default_factory=dict)
+    metadata: SourceSummaryMetadata
+
+    def all_items(self) -> tuple[SourceSummaryItem, ...]:
+        return SourceSummaryDraft(
+            objective=self.objective,
+            summary_text=self.summary_text,
+            key_facts=self.key_facts,
+            requirements=self.requirements,
+            constraints=self.constraints,
+            decisions=self.decisions,
+            corrections=self.corrections,
+            preferences=self.preferences,
+            proposals=self.proposals,
+            factual_claims=self.factual_claims,
+            assumptions=self.assumptions,
+            conflicts=self.conflicts,
+            open_questions=self.open_questions,
+            exact_identifiers=self.exact_identifiers,
+        ).all_items()
+
+    @model_validator(mode="after")
+    def validate_sources(self) -> SourceSummary:
+        allowed = set(self.metadata.source_segment_ids)
+        for item in self.all_items():
+            if not set(item.source_segment_ids).issubset(allowed):
+                raise ValueError("source summary contains a source reference outside its input")
+        return self
 

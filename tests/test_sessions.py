@@ -3,9 +3,9 @@ from __future__ import annotations
 import json
 
 from agents.tools import SQLWriteTool, ThinkTool
-from workflow.event_store import EventStore
-from workflow.session_contracts import SessionContract
-from workflow.session_runner import SessionRunner
+from agents.workflow.event_store import EventStore
+from agents.workflow.session_contracts import SessionContract
+from agents.workflow.session_runner import SessionRunner
 
 
 class FakeProvider:

@@ -1,8 +1,4 @@
-"""Dependency-neutral bounded-tool result and input helpers.
-
-This module does not import concrete tools, discovery, or workflow packages. It is
-safe to import while any of those packages is still initializing.
-"""
+"""Shared support helpers for provider-neutral tools and summarization."""
 
 from __future__ import annotations
 
@@ -17,7 +13,7 @@ T = TypeVar("T")
 
 
 class ToolInputError(ValueError):
-    """A tool argument failed application-side validation."""
+    """A tool or provider argument failed application-side validation."""
 
 
 def utc_now() -> str:
@@ -29,7 +25,6 @@ def dumps(value: Any) -> str:
 
 
 def error(code: str, message: str, *, retryable: bool = False) -> str:
-    """Return a structured, machine-readable error without sensitive internals."""
     return dumps({"error": {"code": code, "message": message, "retryable": retryable}})
 
 
@@ -79,11 +74,26 @@ class ToolTimeoutError(TimeoutError):
         super().__init__(f"operation exceeded its {timeout:g}-second limit")
 
 
-async def invoke(
-    fn: Callable[..., T | Awaitable[T]], *args: Any, timeout: float, **kwargs: Any,
-) -> T:
-    """Await async dependencies directly and isolate blocking ones in a thread."""
+def provider_error(exc: Exception) -> str:
+    if isinstance(exc, ToolTimeoutError):
+        return error("timeout", str(exc), retryable=True)
+    if isinstance(exc, ToolInputError):
+        return error("invalid_input", str(exc))
+    if isinstance(exc, (ConnectionError, ConnectionRefusedError)):
+        return error("provider_error", "external provider could not be reached", retryable=True)
+    if isinstance(exc, (TimeoutError, asyncio.TimeoutError)):
+        return error("timeout", "external provider timed out", retryable=True)
+    if isinstance(exc, (ValueError, TypeError, KeyError)):
+        return error("provider_error", "external provider returned an invalid response")
+    return error("provider_error", f"external provider failed ({type(exc).__name__})")
 
+
+async def invoke(
+    fn: Callable[..., T | Awaitable[T]],
+    *args: Any,
+    timeout: float,
+    **kwargs: Any,
+) -> T:
     async def call() -> T:
         if inspect.iscoroutinefunction(fn):
             value = fn(*args, **kwargs)
@@ -98,18 +108,3 @@ async def invoke(
             return await call()
     except TimeoutError as exc:
         raise ToolTimeoutError(timeout) from exc
-
-
-def provider_error(exc: Exception) -> str:
-    """Map provider exceptions to safe machine-readable errors."""
-    if isinstance(exc, ToolTimeoutError):
-        return error("timeout", str(exc), retryable=True)
-    if isinstance(exc, ToolInputError):
-        return error("invalid_input", str(exc))
-    if isinstance(exc, (ConnectionError, ConnectionRefusedError)):
-        return error("provider_error", "external provider could not be reached", retryable=True)
-    if isinstance(exc, (TimeoutError, asyncio.TimeoutError)):
-        return error("timeout", "external provider timed out", retryable=True)
-    if isinstance(exc, (ValueError, TypeError, KeyError)):
-        return error("provider_error", "external provider returned an invalid response")
-    return error("provider_error", f"external provider failed ({type(exc).__name__})")

@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from contextlib import closing
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from agents._support import dumps, error
-from system.memory.store import _ClosingConnection
 
 from .base import Tool
 
@@ -85,31 +85,34 @@ class SQLWriteTool(Tool):
     def _execute(self, operation: str, data: dict[str, Any]) -> str:
         import sqlite3
 
-        from workflow.task_store import TaskStore
+        from agents.workflow.task_store import TaskStore
 
         try:
             if not isinstance(data, dict):
                 return error("invalid_input", "data must be an object")
+            store = TaskStore(self.db_path)
             if operation == "finding":
                 finding = _Finding.model_validate(data)
                 if self.evidence_resolver is None:
                     return error("validation_required", "finding persistence requires evidence")
                 source_content = self.evidence_resolver(finding.source)
-                if not isinstance(source_content, str) or finding.excerpt not in source_content:
+                if not isinstance(source_content, str):
                     return error(
                         "invalid_evidence", "source or exact excerpt could not be verified",
                     )
-                with _ClosingConnection(
-                    sqlite3.connect(self.db_path, timeout=5.0)
-                ) as conn:
-                    finding_id = conn.execute(
-                        "INSERT INTO findings (claim, source, excerpt, created_at) "
-                        "VALUES (?, ?, ?, datetime('now'))",
-                        (finding.claim, finding.source, finding.excerpt),
-                    ).lastrowid
+                try:
+                    finding_id = store.record_finding(
+                        finding.claim,
+                        finding.source,
+                        finding.excerpt,
+                        source_content,
+                    )
+                except ValueError:
+                    return error(
+                        "invalid_evidence", "source or exact excerpt could not be verified",
+                    )
                 return dumps({"ok": True, "finding_id": finding_id, "validated": True})
 
-            store = TaskStore(self.db_path)
             if operation == "begin_invocation":
                 item = _Begin.model_validate(data)
                 store.begin_invocation(**item.model_dump())
@@ -121,9 +124,7 @@ class SQLWriteTool(Tool):
             if operation == "receipt":
                 # Legacy application-only compatibility. This is not a verified proof record.
                 item = _Receipt.model_validate(data)
-                with _ClosingConnection(
-                    sqlite3.connect(self.db_path, timeout=5.0)
-                ) as conn:
+                with closing(sqlite3.connect(self.db_path, timeout=5.0)) as conn, conn:
                     conn.execute(
                         """INSERT INTO receipts
                            (stage, tool, input_hash, status, result_hash, created_at)

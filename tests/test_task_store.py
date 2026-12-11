@@ -4,7 +4,7 @@ import sqlite3
 
 import pytest
 
-from workflow.task_store import TaskStore
+from agents.workflow.task_store import TaskStore
 
 
 def test_token_consumption_and_invocation_lifecycle(tmp_path):
