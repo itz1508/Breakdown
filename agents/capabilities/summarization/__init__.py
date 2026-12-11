@@ -3,10 +3,12 @@
 from .contracts import (
     SessionEvent,
     SessionSummary,
+    SourceAttribution,
     SourceRef,
     SourceSegment,
     SourceSummary,
     SourceSummaryDraft,
+    SourceSummaryDraftItem,
     SourceSummaryInput,
     SourceSummaryItem,
     SourceSummaryMetadata,
@@ -15,23 +17,33 @@ from .contracts import (
     SummaryMetadata,
     SummaryResult,
 )
-from .summarizer import SessionSummarizer, SummarizationError, source_draft_schema
+from .summarizer import (
+    SessionSummarizer,
+    StructuredGenerationRequest,
+    SummarizationError,
+    draft_schema,
+    source_draft_schema,
+)
 
 __all__ = [
     "SessionEvent",
     "SessionSummarizer",
     "SessionSummary",
+    "SourceAttribution",
     "SourceRef",
     "SourceSegment",
     "SourceSummary",
     "SourceSummaryDraft",
+    "SourceSummaryDraftItem",
     "SourceSummaryInput",
     "SourceSummaryItem",
     "SourceSummaryMetadata",
+    "StructuredGenerationRequest",
     "SummarizationError",
     "SummaryDraft",
     "SummaryInput",
     "SummaryMetadata",
     "SummaryResult",
+    "draft_schema",
     "source_draft_schema",
 ]

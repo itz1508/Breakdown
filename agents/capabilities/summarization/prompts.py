@@ -33,10 +33,11 @@ Apply different compression levels by event kind:
 
 ## Output contract
 Return one SessionSummary-shaped JSON object.  Every narrative item must cite \
-source_event_ids from its input chunk.  Preserve exact identifiers supplied in \
-required_identifiers.  Distinguish verified outcomes from model claims and \
-failed operations.  The deterministic application will supply metadata and \
-coverage afterward.
+source_event_ids from its input chunk.  Preserve required identifiers exactly \
+when they appear in narrative text, but do not return them as a generated \
+identifier field.  Distinguish verified outcomes from model claims and failed \
+operations.  The deterministic application will attach identifiers, metadata, \
+and coverage afterward.
 
 ## Focus areas
 1. Current workflow state and the original objective.
@@ -91,22 +92,17 @@ questions, and conflicts when they materially affect continuation.
 ## Output contract
 Return one SourceSummaryDraft-shaped JSON object with:
 - summary_text
-- key_facts
-- requirements
-- constraints
-- decisions
-- corrections
-- preferences
-- proposals
-- factual_claims
-- assumptions
-- conflicts
-- open_questions
-- exact_identifiers
+- items
+
+Each item must contain:
+- category
+- text
+- source_segment_ids
 
 Every narrative item must retain exact source citations from its own input.
-Use empty lists when a category is absent. Preserve required identifiers
-exactly. Keep summary_text concise and continuation-safe.
+Do not return source metadata, identifiers, positions, or speaker attribution
+fields; the deterministic application will derive those from the validated
+input. Keep summary_text concise and continuation-safe.
 """
 
 

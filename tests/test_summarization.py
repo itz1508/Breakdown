@@ -1,15 +1,21 @@
 from __future__ import annotations
 
 import pytest
+from jsonschema import Draft202012Validator, validate
 
 from agents.capabilities.summarization import (
     SessionEvent,
     SessionSummarizer,
+    SessionSummary,
     SourceRef,
     SourceSegment,
+    SourceSummary,
     SourceSummaryInput,
+    StructuredGenerationRequest,
     SummarizationError,
     SummaryInput,
+    draft_schema,
+    source_draft_schema,
 )
 
 
@@ -40,7 +46,6 @@ def _draft(prompt):
         "current_state": "approved",
         "completed_actions": [{"text": "read repository", "source_event_ids": citations[:1]}],
         "decisions": [{"text": "package approved", "source_event_ids": citations[-1:]}],
-        "exact_identifiers": {"package_sha256": "abc123"},
         "pending_work": [],
         "validated_findings": [],
         "failures": [],
@@ -186,7 +191,7 @@ async def test_keep_recent_turns_respects_tool_pair_boundary():
             "current_state": "ok",
             "completed_actions": [{"text": "done", "source_event_ids": citations[:1]}],
             "decisions": [], "validated_findings": [], "failures": [],
-            "pending_work": [], "exact_identifiers": {}, "unresolved_items": [],
+            "pending_work": [], "unresolved_items": [],
         }
 
     summarizer = SessionSummarizer(draft_no_ids, model="fake")
@@ -225,7 +230,7 @@ async def test_partial_coverage_metadata():
             "current_state": "in_progress",
             "completed_actions": [{"text": "observed", "source_event_ids": citations[:1]}],
             "decisions": [], "validated_findings": [], "failures": [],
-            "pending_work": [], "exact_identifiers": {}, "unresolved_items": [],
+            "pending_work": [], "unresolved_items": [],
         }
 
     result = await SessionSummarizer(draft, model="fake").summarize_with_context(request)
@@ -310,7 +315,6 @@ async def test_user_requirements_and_constraints_survive_compaction():
             "completed_actions": [
                 {"text": "package approved", "source_event_ids": ["a1"]},
             ],
-            "exact_identifiers": {"package_sha256": "sha_ok"},
             "failures": [],
             "pending_work": [],
             "unresolved_items": [],
@@ -319,6 +323,7 @@ async def test_user_requirements_and_constraints_survive_compaction():
     req = SummaryInput(run_id="r1", objective="enforce constraints", events=events,
                        required_identifiers={"package_sha256": "sha_ok"})
     summary = await SessionSummarizer(semantic_draft).summarize(req)
+    assert summary.exact_identifiers["package_sha256"] == "sha_ok"
     # Both user constraints must survive as decisions.
     decision_texts = {d.text for d in summary.decisions}
     assert "pydantic v2 only" in decision_texts
@@ -346,7 +351,7 @@ async def test_unresolved_questions_preserved_through_compaction():
                 {"text": "license compatibility not determined", "source_event_ids": ["q1", "o1"]},
             ],
             "decisions": [], "validated_findings": [], "completed_actions": [],
-            "failures": [], "pending_work": [], "exact_identifiers": {},
+            "failures": [], "pending_work": [],
         }
 
     req = SummaryInput(run_id="r1", objective="check license", events=events)
@@ -416,7 +421,7 @@ async def test_all_event_kinds_appear_in_metadata_source_ids():
             "current_state": "done",
             "completed_actions": [{"text": "ok", "source_event_ids": present[:1]}],
             "decisions": [], "validated_findings": [], "failures": [],
-            "pending_work": [], "exact_identifiers": {}, "unresolved_items": [],
+            "pending_work": [], "unresolved_items": [],
         }
 
     req = SummaryInput(run_id="r1", objective="test", events=events)
@@ -469,7 +474,7 @@ def _flex_draft(prompt, *, objective="test"):
         "completed_actions": [{"text": "processed", "source_event_ids": present[:2] or present}],
         "pending_work": [{"text": "remaining work", "source_event_ids": present[-1:]}],
         "decisions": [], "validated_findings": [], "failures": [],
-        "exact_identifiers": {}, "unresolved_items": [],
+        "unresolved_items": [],
     }
 
 
@@ -570,7 +575,7 @@ async def test_merge_deduplicates_identical_items_across_chunks():
             "current_state": "done",
             "completed_actions": [{"text": "shared action", "source_event_ids": [present[0]]}],
             "decisions": [], "validated_findings": [], "failures": [],
-            "pending_work": [], "exact_identifiers": {}, "unresolved_items": [],
+            "pending_work": [], "unresolved_items": [],
         }
 
     req = SummaryInput(run_id="r", objective="test", events=events, max_chars_per_chunk=500)
@@ -601,7 +606,7 @@ async def test_merge_keeps_items_with_same_text_different_sources():
             "current_state": "done",
             "decisions": [{"text": "shared decision", "source_event_ids": present[:1]}],
             "completed_actions": [], "validated_findings": [], "failures": [],
-            "pending_work": [], "exact_identifiers": {}, "unresolved_items": [],
+            "pending_work": [], "unresolved_items": [],
         }
 
     req = SummaryInput(run_id="r", objective="test", events=events, max_chars_per_chunk=500)
@@ -736,7 +741,7 @@ async def test_merge_uses_last_chunk_current_state():
             "current_state": state,
             "completed_actions": [{"text": "work", "source_event_ids": present[:1]}],
             "decisions": [], "validated_findings": [], "failures": [],
-            "pending_work": [], "exact_identifiers": {}, "unresolved_items": [],
+            "pending_work": [], "unresolved_items": [],
         }
 
     req = SummaryInput(run_id="r", objective="test", events=events, max_chars_per_chunk=500)
@@ -756,7 +761,7 @@ async def test_cross_chunk_citation_rejected():
             "current_state": "done",
             "completed_actions": [{"text": "cross", "source_event_ids": ["e6"]}],
             "decisions": [], "validated_findings": [], "failures": [],
-            "pending_work": [], "exact_identifiers": {}, "unresolved_items": [],
+            "pending_work": [], "unresolved_items": [],
         }
 
     req = SummaryInput(run_id="r", objective="test", events=events, max_chars_per_chunk=500)
@@ -871,26 +876,27 @@ async def test_source_summary_preserves_selected_conversation_provenance_and_cat
     request = SourceSummaryInput(
         objective="Summarize the selected conversation",
         source_kind="selected_conversation",
+        source_container_ref=SourceRef(source_label="chat", source_id="chat-1"),
         required_identifiers={"thread": "t1"},
         segments=(
             SourceSegment(
                 segment_id="m1",
-                source_ref=SourceRef(source_type="conversation", source_id="m1"),
-                role="user",
+                source_ref=SourceRef(source_label="message", source_id="m1"),
+                speaker_role="user",
                 content="We need a concise summary of the selected messages.",
                 position=1,
             ),
             SourceSegment(
                 segment_id="m2",
-                source_ref=SourceRef(source_type="conversation", source_id="m2"),
-                role="assistant",
+                source_ref=SourceRef(source_label="message", source_id="m2"),
+                speaker_role="assistant",
                 content="I suggest adding a planning workflow first.",
                 position=2,
             ),
             SourceSegment(
                 segment_id="m3",
-                source_ref=SourceRef(source_type="conversation", source_id="m3"),
-                role="user",
+                source_ref=SourceRef(source_label="message", source_id="m3"),
+                speaker_role="user",
                 content="Correction: keep this focused on summarization only.",
                 position=3,
             ),
@@ -899,64 +905,50 @@ async def test_source_summary_preserves_selected_conversation_provenance_and_cat
 
     def draft(prompt):
         return {
-            "objective": request.objective,
             "summary_text": "Provide a concise summary and preserve the user's correction.",
-            "requirements": [{
-                "item_id": "req_1",
-                "classification": "requirement",
-                "text": "Summarize the selected messages concisely.",
-                "source_segment_ids": ["m1"],
-                "source_ref": {"source_type": "conversation", "source_id": "m1"},
-                "role": "user",
-                "source_position": 1,
-            }],
-            "proposals": [{
-                "item_id": "proposal_1",
-                "classification": "proposal",
-                "text": "Add a planning workflow first.",
-                "source_segment_ids": ["m2"],
-                "source_ref": {"source_type": "conversation", "source_id": "m2"},
-                "role": "assistant",
-                "source_position": 2,
-            }],
-            "corrections": [{
-                "item_id": "correction_1",
-                "classification": "correction",
-                "text": "Keep this focused on summarization only.",
-                "source_segment_ids": ["m3"],
-                "source_ref": {"source_type": "conversation", "source_id": "m3"},
-                "role": "user",
-                "source_position": 3,
-                "supersedes_item_ids": ["proposal_1"],
-            }],
-            "key_facts": [],
-            "constraints": [],
-            "decisions": [],
-            "preferences": [],
-            "factual_claims": [],
-            "assumptions": [],
-            "conflicts": [],
-            "open_questions": [],
-            "exact_identifiers": {"thread": "t1"},
+            "items": [
+                {
+                    "category": "requirement",
+                    "text": "Summarize the selected messages concisely.",
+                    "source_segment_ids": ["m1"],
+                },
+                {
+                    "category": "proposal",
+                    "text": "Add a planning workflow first.",
+                    "source_segment_ids": ["m2"],
+                },
+                {
+                    "category": "correction",
+                    "text": "Keep this focused on summarization only.",
+                    "source_segment_ids": ["m3"],
+                },
+            ],
         }
 
     summary = await SessionSummarizer(draft, model="fake").summarize_sources(request)
     assert summary.summary_text.startswith("Provide a concise summary")
-    assert summary.requirements[0].source_segment_ids == ("m1",)
-    assert summary.proposals[0].role == "assistant"
-    assert summary.corrections[0].supersedes_item_ids == ("proposal_1",)
+    requirements = summary.items_by_category("requirement")
+    proposals = summary.items_by_category("proposal")
+    corrections = summary.items_by_category("correction")
+    assert requirements[0].sources[0].segment_id == "m1"
+    assert proposals[0].sources[0].speaker_role == "assistant"
+    assert corrections[0].sources[0].source_position == 3
     assert summary.metadata.source_segment_ids == ("m1", "m2", "m3")
+    assert summary.metadata.source_container_ref is not None
+    assert summary.metadata.source_container_ref.source_label == "chat"
+    assert summary.exact_identifiers["thread"] == "t1"
 
 
 async def test_source_summary_rejects_fabricated_role_position_and_non_user_decision():
     request = SourceSummaryInput(
         objective="Summarize the selected conversation",
         source_kind="selected_conversation",
+        source_container_ref=SourceRef(source_label="chat", source_id="chat-1"),
         segments=(
             SourceSegment(
                 segment_id="m1",
-                source_ref=SourceRef(source_type="conversation", source_id="m1"),
-                role="assistant",
+                source_ref=SourceRef(source_label="message", source_id="m1"),
+                speaker_role="assistant",
                 content="I think we should do X.",
                 position=1,
             ),
@@ -965,28 +957,12 @@ async def test_source_summary_rejects_fabricated_role_position_and_non_user_deci
 
     def bad_role(prompt):
         return {
-            "objective": request.objective,
             "summary_text": "Bad summary",
-            "decisions": [{
-                "item_id": "decision_1",
-                "classification": "decision",
+            "items": [{
+                "category": "decision",
                 "text": "Do X.",
                 "source_segment_ids": ["m1"],
-                "source_ref": {"source_type": "conversation", "source_id": "m1"},
-                "role": "assistant",
-                "source_position": 1,
             }],
-            "key_facts": [],
-            "requirements": [],
-            "constraints": [],
-            "corrections": [],
-            "preferences": [],
-            "proposals": [],
-            "factual_claims": [],
-            "assumptions": [],
-            "conflicts": [],
-            "open_questions": [],
-            "exact_identifiers": {},
         }
 
     with pytest.raises(SummarizationError, match="non-user content"):
@@ -1001,15 +977,15 @@ async def test_source_summary_supports_plain_text_segments_and_identifiers():
         segments=(
             SourceSegment(
                 segment_id="p1",
-                source_ref=SourceRef(source_type="document", source_id="doc-1"),
-                role="source",
+                source_ref=SourceRef(source_label="text", source_id="doc-1"),
+                speaker_role="source",
                 content="The document requires approval before release.",
                 position=1,
             ),
             SourceSegment(
                 segment_id="p2",
-                source_ref=SourceRef(source_type="document", source_id="doc-1"),
-                role="source",
+                source_ref=SourceRef(source_label="text", source_id="doc-1"),
+                speaker_role="source",
                 content="An open question remains about retention.",
                 position=2,
             ),
@@ -1018,40 +994,419 @@ async def test_source_summary_supports_plain_text_segments_and_identifiers():
 
     def draft(prompt):
         return {
-            "objective": request.objective,
             "summary_text": "The text requires approval and leaves retention unresolved.",
-            "key_facts": [{
-                "item_id": "fact_1",
-                "classification": "key_fact",
-                "text": "Approval is required before release.",
-                "source_segment_ids": ["p1"],
-                "source_ref": {"source_type": "document", "source_id": "doc-1"},
-                "role": "source",
-                "source_position": 1,
-            }],
-            "open_questions": [{
-                "item_id": "question_1",
-                "classification": "open_question",
-                "text": "Retention is still unresolved.",
-                "source_segment_ids": ["p2"],
-                "source_ref": {"source_type": "document", "source_id": "doc-1"},
-                "role": "source",
-                "source_position": 2,
-            }],
-            "requirements": [],
-            "constraints": [],
-            "decisions": [],
-            "corrections": [],
-            "preferences": [],
-            "proposals": [],
-            "factual_claims": [],
-            "assumptions": [],
-            "conflicts": [],
-            "exact_identifiers": {"doc_id": "doc-1"},
+            "items": [
+                {
+                    "category": "key_fact",
+                    "text": "Approval is required before release.",
+                    "source_segment_ids": ["p1"],
+                },
+                {
+                    "category": "open_question",
+                    "text": "Retention is still unresolved.",
+                    "source_segment_ids": ["p2"],
+                },
+            ],
         }
 
     summary = await SessionSummarizer(draft, model="fake").summarize_sources(request)
-    assert summary.key_facts[0].source_ref.source_id == "doc-1"
-    assert summary.open_questions[0].source_segment_ids == ("p2",)
+    key_facts = summary.items_by_category("key_fact")
+    open_questions = summary.items_by_category("open_question")
+    assert key_facts[0].sources[0].source_ref.source_id == "doc-1"
+    assert key_facts[0].sources[0].source_ref.source_label == "text"
+    assert open_questions[0].sources[0].segment_id == "p2"
     assert summary.exact_identifiers["doc_id"] == "doc-1"
+
+
+async def test_source_summary_preserves_multiple_source_attributions():
+    request = SourceSummaryInput(
+        objective="Summarize the supplied text",
+        source_kind="plain_text",
+        segments=(
+            SourceSegment(
+                segment_id="p1",
+                source_ref=SourceRef(source_label="text", source_id="doc-1", location="p1"),
+                speaker_role="source",
+                content="Approval is required.",
+                position=1,
+            ),
+            SourceSegment(
+                segment_id="p2",
+                source_ref=SourceRef(source_label="text", source_id="doc-1", location="p2"),
+                speaker_role="source",
+                content="Retention is unresolved.",
+                position=2,
+            ),
+        ),
+    )
+
+    def draft(prompt):
+        return {
+            "summary_text": "Approval is required and retention is unresolved.",
+            "items": [{
+                "category": "key_fact",
+                "text": "Approval is required and retention is unresolved.",
+                "source_segment_ids": ["p1", "p2"],
+            }],
+        }
+
+    summary = await SessionSummarizer(draft, model="fake").summarize_sources(request)
+    assert [source.segment_id for source in summary.items[0].sources] == ["p1", "p2"]
+    assert [source.source_ref.location for source in summary.items[0].sources] == ["p1", "p2"]
+
+
+async def test_source_summary_rejects_model_owned_item_ids_and_invalid_sources():
+    request = SourceSummaryInput(
+        objective="Summarize the selected conversation",
+        source_kind="selected_conversation",
+        source_container_ref=SourceRef(source_label="chat", source_id="chat-1"),
+        segments=(
+            SourceSegment(
+                segment_id="m1",
+                source_ref=SourceRef(source_label="message", source_id="m1"),
+                speaker_role="user",
+                content="Need a summary.",
+                position=1,
+            ),
+        ),
+    )
+
+    def bad(prompt):
+        return {
+            "summary_text": "Bad summary",
+            "items": [
+                {
+                    "item_id": "dup",
+                    "category": "requirement",
+                    "text": "Need a summary.",
+                    "source_segment_ids": ["m1"],
+                },
+                {
+                    "item_id": "dup",
+                    "category": "proposal",
+                    "text": "Invented source.",
+                    "source_segment_ids": ["ghost"],
+                },
+            ],
+        }
+
+    with pytest.raises(SummarizationError):
+        await SessionSummarizer(bad, model="fake").summarize_sources(request)
+
+
+async def test_source_summary_rejects_model_owned_duplicate_item_ids_within_one_collection():
+    request = SourceSummaryInput(
+        objective="Summarize the supplied text",
+        source_kind="plain_text",
+        segments=(
+            SourceSegment(
+                segment_id="p1",
+                source_ref=SourceRef(source_label="text", source_id="doc-1"),
+                speaker_role="source",
+                content="One.",
+                position=1,
+            ),
+            SourceSegment(
+                segment_id="p2",
+                source_ref=SourceRef(source_label="text", source_id="doc-1"),
+                speaker_role="source",
+                content="Two.",
+                position=2,
+            ),
+        ),
+    )
+
+    def bad(prompt):
+        return {
+            "summary_text": "Bad summary",
+            "items": [
+                {
+                    "item_id": "dup",
+                    "category": "key_fact",
+                    "text": "One.",
+                    "source_segment_ids": ["p1"],
+                },
+                {
+                    "item_id": "dup",
+                    "category": "key_fact",
+                    "text": "Two.",
+                    "source_segment_ids": ["p2"],
+                },
+            ],
+        }
+
+    with pytest.raises(SummarizationError):
+        await SessionSummarizer(bad, model="fake").summarize_sources(request)
+
+
+async def test_source_summary_generation_request_includes_authoritative_schema():
+    captured: dict[str, StructuredGenerationRequest] = {}
+    request = SourceSummaryInput(
+        objective="Summarize the supplied text",
+        source_kind="plain_text",
+        segments=(
+            SourceSegment(
+                segment_id="p1",
+                source_ref=SourceRef(source_label="text", source_id="doc-1"),
+                speaker_role="source",
+                content="Approval is required.",
+                position=1,
+            ),
+        ),
+    )
+
+    def draft(request_object):
+        captured["request"] = request_object
+        return {
+            "summary_text": "Approval is required.",
+            "items": [{
+                "category": "key_fact",
+                "text": "Approval is required.",
+                "source_segment_ids": ["p1"],
+            }],
+        }
+
+    await SessionSummarizer(draft, model="fake").summarize_sources(request)
+    generation_request = captured["request"]
+    assert generation_request.operation == "source_summary"
+    assert generation_request.response_model_name == "SourceSummaryDraft"
+    assert generation_request.response_schema == source_draft_schema()
+
+
+async def test_event_summary_generation_request_includes_authoritative_schema():
+    captured: dict[str, StructuredGenerationRequest] = {}
+
+    def draft(request_object):
+        captured["request"] = request_object
+        return _draft(request_object)
+
+    await SessionSummarizer(draft, model="fake").summarize(_request())
+    generation_request = captured["request"]
+    assert generation_request.operation == "event_summary"
+    assert generation_request.response_model_name == "SummaryDraft"
+    assert generation_request.response_schema == draft_schema()
+
+
+def test_summary_schemas_have_resolvable_internal_references():
+    Draft202012Validator.check_schema(draft_schema())
+    Draft202012Validator.check_schema(source_draft_schema())
+
+
+def test_source_draft_schema_validates_complete_nested_structure():
+    instance = {
+        "summary_text": "A concise summary.",
+        "items": [{
+            "category": "key_fact",
+            "text": "A key fact.",
+            "source_segment_ids": ["s1"],
+        }],
+    }
+    validate(instance=instance, schema=source_draft_schema())
+
+
+def test_event_draft_schema_validates_complete_nested_structure():
+    instance = {
+        "objective": "Inspect safely",
+        "current_state": "approved",
+        "validated_findings": [],
+        "decisions": [],
+        "completed_actions": [{"text": "read repository", "source_event_ids": ["e1"]}],
+        "failures": [],
+        "pending_work": [],
+        "unresolved_items": [],
+    }
+    validate(instance=instance, schema=draft_schema())
+
+
+async def test_event_summary_result_schema_validates_actual_output():
+    summary = await SessionSummarizer(_draft, model="fake").summarize(_request())
+    schema = SessionSummary.model_json_schema()
+    Draft202012Validator.check_schema(schema)
+    validate(instance=summary.model_dump(mode="json"), schema=schema)
+
+
+async def test_source_summary_result_schema_validates_actual_output():
+    request = SourceSummaryInput(
+        objective="Summarize the supplied text",
+        source_kind="plain_text",
+        required_identifiers={"doc_id": "doc-1"},
+        segments=(
+            SourceSegment(
+                segment_id="p1",
+                source_ref=SourceRef(source_label="text", source_id="doc-1"),
+                speaker_role="source",
+                content="Approval is required.",
+                position=1,
+            ),
+        ),
+    )
+
+    def draft(prompt):
+        return {
+            "summary_text": "Approval is required.",
+            "items": [{
+                "category": "key_fact",
+                "text": "Approval is required.",
+                "source_segment_ids": ["p1"],
+            }],
+        }
+
+    summary = await SessionSummarizer(draft, model="fake").summarize_sources(request)
+    schema = SourceSummary.model_json_schema()
+    Draft202012Validator.check_schema(schema)
+    validate(instance=summary.model_dump(mode="json"), schema=schema)
+
+
+async def test_source_summary_rejects_response_shaped_for_wrong_contract():
+    request = SourceSummaryInput(
+        objective="Summarize the supplied text",
+        source_kind="plain_text",
+        segments=(
+            SourceSegment(
+                segment_id="p1",
+                source_ref=SourceRef(source_label="text", source_id="doc-1"),
+                speaker_role="source",
+                content="Approval is required.",
+                position=1,
+            ),
+        ),
+    )
+
+    def wrong_contract(prompt):
+        return _draft(prompt)
+
+    with pytest.raises(SummarizationError, match=r"generation failed|validation failed"):
+        await SessionSummarizer(wrong_contract, model="fake").summarize_sources(request)
+
+
+async def test_source_summary_rejects_segment_count_overflow_before_invocation():
+    called = {"count": 0}
+
+    def never_called(prompt):
+        called["count"] += 1
+        return {"summary_text": "noop", "items": []}
+
+    request = SourceSummaryInput(
+        objective="Summarize",
+        source_kind="plain_text",
+        segments=tuple(
+            SourceSegment(
+                segment_id=f"p{i}",
+                source_ref=SourceRef(source_label="text", source_id="doc-1"),
+                speaker_role="source",
+                content="x",
+                position=i,
+            )
+            for i in range(1, 4)
+        ),
+    )
+
+    with pytest.raises(SummarizationError, match="segment-count limit"):
+        await SessionSummarizer(never_called, max_source_segments=2).summarize_sources(request)
+    assert called["count"] == 0
+
+
+async def test_source_summary_rejects_segment_size_overflow_before_invocation():
+    called = {"count": 0}
+
+    def never_called(prompt):
+        called["count"] += 1
+        return {"summary_text": "noop", "items": []}
+
+    request = SourceSummaryInput(
+        objective="Summarize",
+        source_kind="plain_text",
+        segments=(
+            SourceSegment(
+                segment_id="p1",
+                source_ref=SourceRef(source_label="text", source_id="doc-1"),
+                speaker_role="source",
+                content="abcdef",
+                position=1,
+            ),
+        ),
+    )
+
+    with pytest.raises(SummarizationError, match="per-segment content limit"):
+        await SessionSummarizer(
+            never_called,
+            max_source_segment_chars=5,
+        ).summarize_sources(request)
+    assert called["count"] == 0
+
+
+async def test_source_summary_rejects_total_input_overflow_before_invocation():
+    called = {"count": 0}
+
+    def never_called(prompt):
+        called["count"] += 1
+        return {"summary_text": "noop", "items": []}
+
+    request = SourceSummaryInput(
+        objective="Summarize " + ("x" * 40),
+        source_kind="plain_text",
+        required_identifiers={"doc_id": "doc-1"},
+        segments=(
+            SourceSegment(
+                segment_id="p1",
+                source_ref=SourceRef(source_label="text", source_id="doc-1"),
+                speaker_role="source",
+                content="abcdef",
+                position=1,
+            ),
+        ),
+    )
+
+    with pytest.raises(SummarizationError, match="total serialized-input limit"):
+        await SessionSummarizer(
+            never_called,
+            max_source_total_chars=40,
+        ).summarize_sources(request)
+    assert called["count"] == 0
+
+
+async def test_source_summary_accepts_boundary_values_and_invokes_model_once():
+    called = {"count": 0}
+    content = "abcde"
+    request = SourceSummaryInput(
+        objective="Summarize",
+        source_kind="plain_text",
+        segments=(
+            SourceSegment(
+                segment_id="p1",
+                source_ref=SourceRef(source_label="text", source_id="doc-1"),
+                speaker_role="source",
+                content=content,
+                position=1,
+            ),
+        ),
+    )
+    from agents.capabilities.summarization.summarizer import _canonical
+    total_chars = len(_canonical({
+        "objective": request.objective,
+        "required_identifiers": request.required_identifiers,
+        "source_kind": request.source_kind,
+        "source_container_ref": None,
+        "segments": [segment.model_dump() for segment in request.segments],
+    }))
+
+    def draft(prompt):
+        called["count"] += 1
+        return {
+            "summary_text": "Boundary summary.",
+            "items": [{
+                "category": "key_fact",
+                "text": "Boundary summary.",
+                "source_segment_ids": ["p1"],
+            }],
+        }
+
+    summary = await SessionSummarizer(
+        draft,
+        max_source_segments=1,
+        max_source_segment_chars=len(content),
+        max_source_total_chars=total_chars,
+    ).summarize_sources(request)
+    assert called["count"] == 1
+    assert summary.items[0].sources[0].segment_id == "p1"
 

@@ -12,6 +12,16 @@ Evidence-first summarization primitives for supplied text and selected conversat
 - **Required output behavior:** `SessionSummarizer.summarize_sources(...)` produces a concise
   `SourceSummary` that preserves source attribution, chronology, corrections, constraints,
   decisions, proposals, factual claims, conflicts, and open questions.
+- **Source ownership:** the model returns only summary text, categorized items, and cited input
+  segment ids. The application derives item ids, source labels (`text`, `chat`, `message`),
+  source references, speaker roles, positions, identifiers, timestamps, and hashes from the
+  validated input.
+- **Structured-generation contract:** the provider-neutral callable receives a
+  `StructuredGenerationRequest` containing both the prompt messages and the authoritative full
+  JSON Schema for the requested draft contract.
+- **Input bounds:** source summarization rejects input before model invocation when it exceeds the
+  configured segment-count, per-segment content, or total serialized-input limits. The default
+  limits are 64 segments, 8,000 characters per segment, and 40,000 serialized characters total.
 - **Repo-local event compaction:** the same summarization capability still supports event-range
   compaction through `SummaryInput` / `SessionSummary` for repository-local continuation flows.
 - **Provider boundary:** summarization remains provider-neutral and uses an injected callable;

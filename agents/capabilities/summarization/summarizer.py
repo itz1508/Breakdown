@@ -7,17 +7,22 @@ import hashlib
 import json
 import uuid
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
+
+from pydantic import BaseModel
 
 from agents._support import invoke
 
 from .contracts import (
     SessionEvent,
     SessionSummary,
+    SourceAttribution,
     SourceSummary,
     SourceSummaryDraft,
     SourceSummaryInput,
+    SourceSummaryItem,
     SourceSummaryMetadata,
     SummaryDraft,
     SummaryInput,
@@ -34,32 +39,54 @@ class SummarizationError(RuntimeError):
 
 def draft_schema() -> dict[str, Any]:
     """Schema for providers; metadata is supplied only after validation."""
-    return {
-        "type": "object",
-        "properties": {
-            **SummaryDraft.model_json_schema()["properties"],
-        },
-        "required": list(SummaryDraft.model_json_schema()["required"]),
-        "additionalProperties": False,
-    }
+    return SummaryDraft.model_json_schema()
 
 
 def source_draft_schema() -> dict[str, Any]:
-    return {
-        "type": "object",
-        "properties": {
-            **SourceSummaryDraft.model_json_schema()["properties"],
-        },
-        "required": list(SourceSummaryDraft.model_json_schema()["required"]),
-        "additionalProperties": False,
-    }
+    return SourceSummaryDraft.model_json_schema()
 
 
-SummarizeFunction = Callable[[list[dict[str, str]]], Any | Awaitable[Any]]
+@dataclass(frozen=True)
+class StructuredGenerationRequest:
+    operation: str
+    response_model_name: str
+    response_schema: dict[str, Any]
+    messages: tuple[dict[str, str], ...]
+
+    def __iter__(self):
+        return iter(self.messages)
+
+    def __getitem__(self, index: int) -> dict[str, str]:
+        return self.messages[index]
+
+    def __len__(self) -> int:
+        return len(self.messages)
+
+
+SummarizeFunction = Callable[[StructuredGenerationRequest], Any | Awaitable[Any]]
 
 
 def _canonical(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    def normalize(current: Any) -> Any:
+        if isinstance(current, BaseModel):
+            return normalize(current.model_dump(mode="python"))
+        if isinstance(current, tuple):
+            return [normalize(item) for item in current]
+        if isinstance(current, list):
+            return [normalize(item) for item in current]
+        if isinstance(current, dict):
+            return {
+                key: normalize(current[key])
+                for key in sorted(current)
+            }
+        return current
+
+    return json.dumps(
+        normalize(value),
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
 
 
 def _digest(value: str) -> str:
@@ -69,14 +96,26 @@ def _digest(value: str) -> str:
 class SessionSummarizer:
     """Summarize only a completed event range using an injected model callable."""
 
+    DEFAULT_MAX_SOURCE_SEGMENTS = 64
+    DEFAULT_MAX_SOURCE_SEGMENT_CHARS = 8_000
+    DEFAULT_MAX_SOURCE_TOTAL_CHARS = 40_000
+
     def __init__(self, summarize_fn: SummarizeFunction, *, model: str = "injected",
-                 max_concurrency: int = 3, timeout: float = 60.0) -> None:
+                 max_concurrency: int = 3, timeout: float = 60.0,
+                 max_source_segments: int = DEFAULT_MAX_SOURCE_SEGMENTS,
+                 max_source_segment_chars: int = DEFAULT_MAX_SOURCE_SEGMENT_CHARS,
+                 max_source_total_chars: int = DEFAULT_MAX_SOURCE_TOTAL_CHARS) -> None:
         self.summarize_fn = summarize_fn
         self.model = model
         self.max_concurrency = max_concurrency
         self.timeout = timeout
+        self.max_source_segments = max_source_segments
+        self.max_source_segment_chars = max_source_segment_chars
+        self.max_source_total_chars = max_source_total_chars
         if max_concurrency < 1 or timeout <= 0:
             raise ValueError("max_concurrency and timeout must be positive")
+        if max_source_segments < 1 or max_source_segment_chars < 1 or max_source_total_chars < 1:
+            raise ValueError("source-summary limits must be positive")
 
     # ------------------------------------------------------------------
     # Event partitioning
@@ -173,14 +212,16 @@ class SessionSummarizer:
             serialized_events=serialized_events,
             previous_summary=previous_text,
         )
+        generation_request = StructuredGenerationRequest(
+            operation="event_summary",
+            response_model_name="SummaryDraft",
+            response_schema=draft_schema(),
+            messages=tuple(prompt),
+        )
         try:
-            result = await invoke(self.summarize_fn, prompt, timeout=self.timeout)
+            result = await invoke(self.summarize_fn, generation_request, timeout=self.timeout)
             if isinstance(result, str):
                 result = json.loads(result)
-            # Generated summaries are untrusted until every required exact identifier
-            # has been independently checked below. This fallback is not a fact.
-            if isinstance(result, dict):
-                result.setdefault("exact_identifiers", dict(request.required_identifiers))
             draft = SummaryDraft.model_validate(result)
         except Exception as exc:
             raise SummarizationError(f"summary generation failed: {type(exc).__name__}") from exc
@@ -188,11 +229,6 @@ class SessionSummarizer:
         for item in draft.covered_items():
             if not set(item.source_event_ids).issubset(allowed):
                 raise SummarizationError("summary cited an event outside its input chunk")
-        if set(draft.exact_identifiers) - set(request.required_identifiers):
-            raise SummarizationError("summary invented an identifier field")
-        for key, expected in request.required_identifiers.items():
-            if draft.exact_identifiers.get(key) != expected:
-                raise SummarizationError(f"summary omitted or changed required identifier: {key}")
         if len(_canonical(draft.model_dump())) > request.max_output_chars:
             raise SummarizationError("summary exceeded the configured output bound")
         self._validate_unknown(draft)
@@ -211,7 +247,6 @@ class SessionSummarizer:
         values: dict[str, Any] = {
             "objective": request.objective,
             "current_state": drafts[-1].current_state or "unknown",
-            "exact_identifiers": dict(request.required_identifiers),
         }
         for field in (
             "validated_findings", "decisions", "completed_actions", "failures",
@@ -270,6 +305,7 @@ class SessionSummarizer:
             if len(_canonical(merged.model_dump())) > request.max_output_chars:
                 raise SummarizationError("merged summary exceeded the configured output bound")
             payload = merged.model_dump()
+            payload["exact_identifiers"] = dict(request.required_identifiers)
             coverage = "partial" if is_partial else "complete"
             metadata = SummaryMetadata(
                 summary_id=f"summary_{uuid.uuid4().hex}",
@@ -301,61 +337,43 @@ class SessionSummarizer:
             raise SummarizationError(f"summary validation failed: {type(exc).__name__}") from exc
 
     async def summarize_sources(self, request: SourceSummaryInput) -> SourceSummary:
-        serialized_segments = _canonical([segment.model_dump() for segment in request.segments])
+        serialized_segments = self._validate_source_input(request)
         prompt = source_prompt(
             objective=request.objective,
             source_kind=request.source_kind,
             identifiers=request.required_identifiers,
             serialized_segments=serialized_segments,
         )
+        generation_request = StructuredGenerationRequest(
+            operation="source_summary",
+            response_model_name="SourceSummaryDraft",
+            response_schema=source_draft_schema(),
+            messages=tuple(prompt),
+        )
         try:
-            result = await invoke(self.summarize_fn, prompt, timeout=self.timeout)
+            result = await invoke(self.summarize_fn, generation_request, timeout=self.timeout)
             if isinstance(result, str):
                 result = json.loads(result)
-            if isinstance(result, dict):
-                result.setdefault("exact_identifiers", dict(request.required_identifiers))
             draft = SourceSummaryDraft.model_validate(result)
         except Exception as exc:
             raise SummarizationError(
                 f"source summary generation failed: {type(exc).__name__}",
             ) from exc
 
-        allowed = {segment.segment_id: segment for segment in request.segments}
-        for item in draft.all_items():
-            if not set(item.source_segment_ids).issubset(allowed):
-                raise SummarizationError(
-                    "source summary cited a segment outside the supplied input",
-                )
-            primary = allowed[item.source_segment_ids[0]]
-            if item.source_position != primary.position:
-                raise SummarizationError("source summary changed the supplied chronology")
-            if item.role != primary.role:
-                raise SummarizationError("source summary changed the source role attribution")
-            if item.source_ref != primary.source_ref:
-                raise SummarizationError("source summary changed the source reference")
-            if (
-                request.source_kind == "selected_conversation"
-                and item.classification == "decision"
-                and primary.role != "user"
-            ):
-                raise SummarizationError(
-                    "source summary promoted non-user content to a user decision",
-                )
-        if set(draft.exact_identifiers) - set(request.required_identifiers):
-            raise SummarizationError("source summary invented an identifier field")
-        for key, expected in request.required_identifiers.items():
-            if draft.exact_identifiers.get(key) != expected:
-                raise SummarizationError(
-                    f"source summary omitted or changed required identifier: {key}",
-                )
-
-        payload = draft.model_dump()
+        items = self._enrich_source_items(request, draft)
+        payload = {
+            "objective": request.objective,
+            "summary_text": draft.summary_text,
+            "items": items,
+            "exact_identifiers": dict(request.required_identifiers),
+        }
         metadata = SourceSummaryMetadata(
             summary_id=f"summary_{uuid.uuid4().hex}",
             model=self.model,
             input_sha256=_digest(_canonical(request.model_dump())),
             output_sha256="",
             source_kind=request.source_kind,
+            source_container_ref=request.source_container_ref,
             source_segment_ids=tuple(segment.segment_id for segment in request.segments),
             created_at=datetime.now(UTC).isoformat(),
         )
@@ -367,3 +385,81 @@ class SessionSummarizer:
             raise SummarizationError(
                 f"source summary validation failed: {type(exc).__name__}",
             ) from exc
+
+    def _validate_source_input(self, request: SourceSummaryInput) -> str:
+        segment_count = len(request.segments)
+        if segment_count > self.max_source_segments:
+            raise SummarizationError(
+                "source summary input exceeds the configured segment-count limit: "
+                f"{segment_count} > {self.max_source_segments}",
+            )
+        for segment in request.segments:
+            size = len(segment.content)
+            if size > self.max_source_segment_chars:
+                raise SummarizationError(
+                    "source summary input exceeds the configured per-segment content limit: "
+                    f"{segment.segment_id} has {size} chars > {self.max_source_segment_chars}",
+                )
+        serialized_segments = _canonical([segment.model_dump() for segment in request.segments])
+        total_chars = len(_canonical({
+            "objective": request.objective,
+            "required_identifiers": request.required_identifiers,
+            "source_kind": request.source_kind,
+            "source_container_ref": (
+                request.source_container_ref.model_dump() if request.source_container_ref else None
+            ),
+            "segments": [segment.model_dump() for segment in request.segments],
+        }))
+        if total_chars > self.max_source_total_chars:
+            raise SummarizationError(
+                "source summary input exceeds the configured total serialized-input limit: "
+                f"{total_chars} > {self.max_source_total_chars}",
+            )
+        return serialized_segments
+
+    def _enrich_source_items(
+        self,
+        request: SourceSummaryInput,
+        draft: SourceSummaryDraft,
+    ) -> tuple[SourceSummaryItem, ...]:
+        allowed = {segment.segment_id: segment for segment in request.segments}
+        items: list[SourceSummaryItem] = []
+        for index, item in enumerate(draft.items, start=1):
+            missing = [
+                segment_id for segment_id in item.source_segment_ids if segment_id not in allowed
+            ]
+            if missing:
+                raise SummarizationError(
+                    "source summary cited a segment outside the supplied input: "
+                    + ", ".join(missing),
+                )
+            segments = [allowed[segment_id] for segment_id in item.source_segment_ids]
+            if (
+                request.source_kind == "selected_conversation"
+                and item.category == "decision"
+                and any(segment.speaker_role != "user" for segment in segments)
+            ):
+                raise SummarizationError(
+                    "source summary promoted non-user content to a user decision",
+                )
+            sources = tuple(
+                SourceAttribution(
+                    segment_id=segment.segment_id,
+                    source_ref=segment.source_ref,
+                    speaker_role=segment.speaker_role,
+                    source_position=segment.position,
+                    timestamp=segment.timestamp,
+                    tool_call_id=segment.tool_call_id,
+                    tool_result_for=segment.tool_result_for,
+                )
+                for segment in segments
+            )
+            items.append(
+                SourceSummaryItem(
+                    item_id=f"item_{index}",
+                    category=item.category,
+                    text=item.text,
+                    sources=sources,
+                ),
+            )
+        return tuple(items)

@@ -102,7 +102,6 @@ class SummaryDraft(Contract):
     completed_actions: list[SummaryItem] = Field(default_factory=list)
     failures: list[SummaryItem] = Field(default_factory=list)
     pending_work: list[SummaryItem] = Field(default_factory=list)
-    exact_identifiers: dict[str, str] = Field(default_factory=dict)
     unresolved_items: list[SummaryItem] = Field(default_factory=list)
 
     def covered_items(self) -> list[SummaryItem]:
@@ -158,7 +157,7 @@ class SummaryResult(Contract):
     kept_events: list[SessionEvent] = Field(default_factory=list)
 
 
-SummaryClassification = Literal[
+SourceSummaryCategory = Literal[
     "key_fact",
     "requirement",
     "constraint",
@@ -171,10 +170,12 @@ SummaryClassification = Literal[
     "conflict",
     "assumption",
 ]
+SourceLabel = Literal["text", "chat", "message"]
+SourceSpeakerRole = Literal["user", "assistant", "tool", "system", "source"]
 
 
 class SourceRef(Contract):
-    source_type: str = Field(min_length=1, max_length=64)
+    source_label: SourceLabel
     source_id: str = Field(min_length=1, max_length=200)
     revision: str | None = Field(default=None, max_length=200)
     location: str | None = Field(default=None, max_length=500)
@@ -183,7 +184,7 @@ class SourceRef(Contract):
 class SourceSegment(Contract):
     segment_id: str = Field(min_length=1, max_length=200)
     source_ref: SourceRef
-    role: Literal["user", "assistant", "tool", "system", "source"]
+    speaker_role: SourceSpeakerRole
     content: str = Field(min_length=1)
     position: int = Field(ge=1)
     timestamp: str | None = None
@@ -194,6 +195,7 @@ class SourceSegment(Contract):
 class SourceSummaryInput(Contract):
     objective: str = Field(min_length=1)
     source_kind: Literal["selected_conversation", "plain_text"]
+    source_container_ref: SourceRef | None = None
     segments: tuple[SourceSegment, ...] = Field(min_length=1)
     required_identifiers: dict[str, str] = Field(default_factory=dict)
 
@@ -205,10 +207,29 @@ class SourceSummaryInput(Contract):
         positions = [segment.position for segment in self.segments]
         if positions != list(range(1, len(self.segments) + 1)):
             raise ValueError("source summary positions must be contiguous and ordered")
-        if self.source_kind == "plain_text" and any(
-            segment.role != "source" for segment in self.segments
-        ):
-            raise ValueError("plain_text source summaries accept only source-role segments")
+        if self.source_kind == "plain_text":
+            if self.source_container_ref is not None:
+                raise ValueError("plain_text source summaries do not accept a chat container ref")
+            if any(segment.source_ref.source_label != "text" for segment in self.segments):
+                raise ValueError("plain_text source summaries require text-labeled segments")
+            if any(segment.speaker_role != "source" for segment in self.segments):
+                raise ValueError("plain_text source summaries accept only source-role segments")
+        else:
+            if (
+                self.source_container_ref is None
+                or self.source_container_ref.source_label != "chat"
+            ):
+                raise ValueError(
+                    "selected_conversation source summaries require a chat-labeled container ref",
+                )
+            if any(segment.source_ref.source_label != "message" for segment in self.segments):
+                raise ValueError(
+                    "selected_conversation source summaries require message-labeled segments",
+                )
+            if any(segment.speaker_role == "source" for segment in self.segments):
+                raise ValueError(
+                    "selected_conversation segments must preserve their original speaker roles",
+                )
         call_ids = {
             segment.tool_call_id
             for segment in self.segments
@@ -220,64 +241,45 @@ class SourceSummaryInput(Contract):
         return self
 
 
-class SourceSummaryItem(Contract):
-    item_id: str = Field(min_length=1, max_length=200)
-    classification: SummaryClassification
+class SourceSummaryDraftItem(Contract):
+    category: SourceSummaryCategory
     text: str = Field(min_length=1)
     source_segment_ids: tuple[str, ...] = Field(min_length=1)
-    source_ref: SourceRef
-    role: str = Field(min_length=1, max_length=20)
-    source_position: int = Field(ge=1)
-    supersedes_item_ids: tuple[str, ...] = ()
-    related_evaluation_ids: tuple[str, ...] = ()
 
     @model_validator(mode="after")
-    def validate_sources(self) -> SourceSummaryItem:
+    def validate_sources(self) -> SourceSummaryDraftItem:
         if len(set(self.source_segment_ids)) != len(self.source_segment_ids):
             raise ValueError("source_segment_ids must be unique")
-        self.supersedes_item_ids = _dedupe(self.supersedes_item_ids)
-        self.related_evaluation_ids = _dedupe(self.related_evaluation_ids)
         return self
 
 
 class SourceSummaryDraft(Contract):
-    objective: str = Field(min_length=1)
     summary_text: str = Field(min_length=1)
-    key_facts: tuple[SourceSummaryItem, ...] = ()
-    requirements: tuple[SourceSummaryItem, ...] = ()
-    constraints: tuple[SourceSummaryItem, ...] = ()
-    decisions: tuple[SourceSummaryItem, ...] = ()
-    corrections: tuple[SourceSummaryItem, ...] = ()
-    preferences: tuple[SourceSummaryItem, ...] = ()
-    proposals: tuple[SourceSummaryItem, ...] = ()
-    factual_claims: tuple[SourceSummaryItem, ...] = ()
-    assumptions: tuple[SourceSummaryItem, ...] = ()
-    conflicts: tuple[SourceSummaryItem, ...] = ()
-    open_questions: tuple[SourceSummaryItem, ...] = ()
-    exact_identifiers: dict[str, str] = Field(default_factory=dict)
+    items: tuple[SourceSummaryDraftItem, ...] = ()
 
-    def all_items(self) -> tuple[SourceSummaryItem, ...]:
-        ordered = (
-            *self.key_facts,
-            *self.requirements,
-            *self.constraints,
-            *self.decisions,
-            *self.corrections,
-            *self.preferences,
-            *self.proposals,
-            *self.factual_claims,
-            *self.assumptions,
-            *self.conflicts,
-            *self.open_questions,
-        )
-        seen: set[str] = set()
-        items: list[SourceSummaryItem] = []
-        for item in ordered:
-            if item.item_id in seen:
-                continue
-            seen.add(item.item_id)
-            items.append(item)
-        return tuple(items)
+
+class SourceAttribution(Contract):
+    segment_id: str = Field(min_length=1, max_length=200)
+    source_ref: SourceRef
+    speaker_role: SourceSpeakerRole
+    source_position: int = Field(ge=1)
+    timestamp: str | None = None
+    tool_call_id: str | None = Field(default=None, max_length=200)
+    tool_result_for: str | None = Field(default=None, max_length=200)
+
+
+class SourceSummaryItem(Contract):
+    item_id: str = Field(min_length=1, max_length=200)
+    category: SourceSummaryCategory
+    text: str = Field(min_length=1)
+    sources: tuple[SourceAttribution, ...] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_sources(self) -> SourceSummaryItem:
+        segment_ids = [source.segment_id for source in self.sources]
+        if len(set(segment_ids)) != len(segment_ids):
+            raise ValueError("source summary items must not repeat the same segment attribution")
+        return self
 
 
 class SourceSummaryMetadata(Contract):
@@ -286,6 +288,7 @@ class SourceSummaryMetadata(Contract):
     input_sha256: str
     output_sha256: str
     source_kind: Literal["selected_conversation", "plain_text"]
+    source_container_ref: SourceRef | None = None
     source_segment_ids: tuple[str, ...]
     created_at: str
 
@@ -293,43 +296,22 @@ class SourceSummaryMetadata(Contract):
 class SourceSummary(Contract):
     objective: str = Field(min_length=1)
     summary_text: str = Field(min_length=1)
-    key_facts: tuple[SourceSummaryItem, ...] = ()
-    requirements: tuple[SourceSummaryItem, ...] = ()
-    constraints: tuple[SourceSummaryItem, ...] = ()
-    decisions: tuple[SourceSummaryItem, ...] = ()
-    corrections: tuple[SourceSummaryItem, ...] = ()
-    preferences: tuple[SourceSummaryItem, ...] = ()
-    proposals: tuple[SourceSummaryItem, ...] = ()
-    factual_claims: tuple[SourceSummaryItem, ...] = ()
-    assumptions: tuple[SourceSummaryItem, ...] = ()
-    conflicts: tuple[SourceSummaryItem, ...] = ()
-    open_questions: tuple[SourceSummaryItem, ...] = ()
+    items: tuple[SourceSummaryItem, ...] = ()
     exact_identifiers: dict[str, str] = Field(default_factory=dict)
     metadata: SourceSummaryMetadata
 
-    def all_items(self) -> tuple[SourceSummaryItem, ...]:
-        return SourceSummaryDraft(
-            objective=self.objective,
-            summary_text=self.summary_text,
-            key_facts=self.key_facts,
-            requirements=self.requirements,
-            constraints=self.constraints,
-            decisions=self.decisions,
-            corrections=self.corrections,
-            preferences=self.preferences,
-            proposals=self.proposals,
-            factual_claims=self.factual_claims,
-            assumptions=self.assumptions,
-            conflicts=self.conflicts,
-            open_questions=self.open_questions,
-            exact_identifiers=self.exact_identifiers,
-        ).all_items()
+    def items_by_category(self, category: SourceSummaryCategory) -> tuple[SourceSummaryItem, ...]:
+        return tuple(item for item in self.items if item.category == category)
 
     @model_validator(mode="after")
     def validate_sources(self) -> SourceSummary:
         allowed = set(self.metadata.source_segment_ids)
-        for item in self.all_items():
-            if not set(item.source_segment_ids).issubset(allowed):
+        seen_ids: set[str] = set()
+        for item in self.items:
+            if item.item_id in seen_ids:
+                raise ValueError("source summary item ids must be unique")
+            seen_ids.add(item.item_id)
+            if any(source.segment_id not in allowed for source in item.sources):
                 raise ValueError("source summary contains a source reference outside its input")
         return self
 
