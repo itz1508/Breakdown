@@ -1,1 +1,1 @@
-"""Reusable, provider-neutral agent capabilities, including planning helpers."""
+"""Reusable, provider-neutral agent capabilities."""
