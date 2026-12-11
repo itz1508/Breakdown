@@ -1,0 +1,9 @@
+EvaluationResult(
+  run_id: fd496aef5de94744837f69e5964130c2
+  metrics:
+    off_kb_behavior/mean: 1.0
+    citation_completeness/mean: 1.0
+    expectation_compliance/mean: 1.0
+    retrieval_groundedness/mean: 1.0
+  result_df: 3 rows x 17 cols
+)

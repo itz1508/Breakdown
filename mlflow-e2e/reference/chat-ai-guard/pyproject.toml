@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "chat-ai-guard"
+version = "0.2.0"
+description = "Deterministic guard middleware for a chat AI app: retrieve-once contract, pre/post-model guards, configurable policies, payload-safe optional MLflow observability."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    # Core is stdlib-only: no runtime dependencies. The package imports
+    # and runs WITHOUT MLflow installed (verified by tests/unit and
+    # tests/package).
+]
+
+[project.optional-dependencies]
+# Sanitized guard-span observer. NOT imported by the package __init__ -
+# import chat_ai_guard.integrations.mlflow explicitly when installed.
+mlflow = ["mlflow>=3.0"]
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "databricks-dbsql": {
+      "command": "npx",
+      "args": [
+        "-y", "mcp-remote",
+        "https://dbc-a4fc9447-8b8f.cloud.databricks.com/ai-gateway/mcp-services/system.ai.dbsql",
+        "--header", "Authorization:${AUTH_HEADER}"
+      ],
+      "env": {
+          "AUTH_HEADER": "Bearer ${DATABRICKS_TOKEN}"
+      }
+    }
+  }
+}

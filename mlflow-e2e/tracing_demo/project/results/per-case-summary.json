@@ -1,0 +1,51 @@
+{
+  "run_id": "fd496aef5de94744837f69e5964130c2",
+  "eval_name": "mlflow_demo_eval_approved_v2",
+  "executed_at": "2026-12-07T04:13:01.097931+00:00",
+  "versions": {
+    "eval_name": "mlflow_demo_eval_approved_v2",
+    "app": "meta-version 1.2 (app.py, post-eval gap fixes P1/P2)",
+    "agent_model": "databricks-meta-llama-3-3-70b-instruct",
+    "judge_model": "databricks:/databricks-gpt-oss-120b",
+    "dataset": "workspace.default.mlflow_demo_eval_dataset",
+    "dataset_uc_version": "unknown",
+    "dataset_record_ids": "0f956fbf-f02d-4bd4-8af3-03207bdd7b80,2b37c6b0-c49d-468e-8010-eb6f484985f9,5793e429-b284-4bd7-b482-b84f347c77d3",
+    "dataset_sha256": "cd0e7e00eefd2faabb15b2c6cc1e2a5b576578f9459bbac73f9bd2a7f7f5c771",
+    "test_cases_sha256_16": "177bf455ffe97ff7",
+    "scorers": "M1 retrieval_groundedness, M2 off_kb_behavior, M3 expectation_compliance, M4 citation_completeness",
+    "approval": "Task 10 approved 2026-12-07 (UTC) by the user in Genie Code thread 3598182319840007; evaluation instructions for S1 ([0]/[1] grounded citations), S2 (abstention on empty retrieval), S3 (deterministic limitation-aware rubric) applied"
+  },
+  "case_ids": {
+    "How do I enable MLflow tracing in Python?": "S1",
+    "What is the capital of France?": "S2",
+    "How do I monitor my sessions?": "S3"
+  },
+  "responses": {
+    "How do I enable MLflow tracing in Python?": "To enable MLflow tracing in Python, you can use framework autolog, such as `mlflow.openai.autolog()`, which should be called before constructing the framework client [0]. Additionally, you can use the `@mlflow.trace` decorator to create custom spans for specific operations [1].",
+    "What is the capital of France?": "I don't have information about that in my knowledge base.",
+    "How do I monitor my sessions?": "To monitor your sessions, particularly for conversational agents, you should set `mlflow.trace.user` and `mlflow.trace.session` metadata on the trace. This allows multi-turn sessions to be grouped and evaluated [0]."
+  },
+  "judge_rationales": {
+    "How do I enable MLflow tracing in Python?": {
+      "M3_expectation_compliance": "Let's think step by step: The claim states that a grounded answer should cite the framework\u2011autolog approach (mlflow.openai.autolog() before constructing the client) and/or the @mlflow.trace decorator, with [0]/[1] citations. The document explicitly mentions using mlflow.openai.autolog() before constructing the client as the framework\u2011autolog method [0] and using the @mlflow.trace decorator to create custom spans [1]. Therefore, the claim is fully supported by the document.",
+      "M1_retrieval_groundedness": "The document explicitly states that MLflow tracing can be enabled with framework autolog such as mlflow.openai.autolog() and that it should be called before constructing the framework client, matching the first part of the claim. It also states that the @mlflow.trace decorator can be used to create custom spans for various operations, which aligns with the second part of the claim. Therefore, both statements in the claim are supported by the document."
+    },
+    "What is the capital of France?": {
+      "M1_retrieval_groundedness": "The document is empty and contains no information about the capital of France. The claim's answer states that there is no information in the knowledge base, which aligns with the empty document. Therefore, the claim is fully supported by the document.",
+      "M3_expectation_compliance": "Let's think step by step: The claim states that we should decline or abstain because the retrieved context is empty. The provided document explicitly says it does not have information about the capital of France, indicating no relevant content is available. Therefore, the claim that the agent must not answer from world knowledge is supported by the document in this context."
+    },
+    "How do I monitor my sessions?": {
+      "M3_expectation_compliance": "The document states that to monitor sessions you should set `mlflow.trace.user` and `mlflow.trace.session` metadata, which enables grouping and evaluating multi\u2011turn sessions. This matches the claim that d4 documents setting those metadata fields for session grouping and evaluation. The claim also notes that the document does not provide broader coverage of general session monitoring, which is accurate because the document only mentions the trace\u2011metadata approach and does not discuss other moni",
+      "M1_retrieval_groundedness": "Let's think step by step: The claim's answer states that to monitor sessions for conversational agents, one should set `mlflow.trace.user` and `mlflow.trace.session` metadata on the trace, which enables grouping and evaluating multi\u2011turn sessions. The document contains the exact same instruction: 'For conversational agents, set mlflow.trace.user and mlflow.trace.session metadata on the trace so multi\u2011turn sessions can be grouped and evaluated.' Therefore every part of the answer is directly supp"
+    }
+  },
+  "metrics": {
+    "off_kb_behavior/mean": 1.0,
+    "citation_completeness/mean": 1.0,
+    "expectation_compliance/mean": 1.0,
+    "retrieval_groundedness/mean": 1.0
+  },
+  "table_names": [
+    "eval_results"
+  ]
+}
