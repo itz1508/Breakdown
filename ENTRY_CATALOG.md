@@ -564,7 +564,7 @@ Some SDKs or platforms expose predefined tools, server-side tools, or toolsets. 
 
 MCP is a protocol for interoperability, not a synonym for any Python function tool.
 
-An MCP client connects to an MCP server, negotiates protocol capabilities, discovers available tools, and invokes them through the protocol. An MCP server exposes operations, schemas, and results to compatible clients. The MCP server owns its implementation and execution; the client mediates access from the consuming application/model.
+An MCP client communicates with an MCP server, discovers available tools, and invokes them through the protocol. The lifecycle is version-dependent. Protocol versions through 2025-11-25 use the initialize/initialized handshake and negotiated session lifecycle. The 2026-07-28 specification introduces a stateless request/response lifecycle without that handshake; requests carry protocol metadata in the _meta envelope, while discovery and tool listing/calls use the methods defined by that specification. Do not assume that a client/server implementation supporting one revision automatically implements the other. An MCP server exposes operations, schemas, and results to compatible clients. The server owns its implementation and tool execution; the client mediates access from the consuming application/model.
 
 Use MCP when a capability must be discovered and invoked across an independently managed process or service boundary by MCP-compatible clients. Avoid MCP for private in-process functions or a single direct SDK operation; those are simpler as ordinary Python calls.
 
@@ -1073,7 +1073,8 @@ References below are official language, platform, protocol, or project documenta
 
 | Topic | Version/scope | Reference |
 |---|---|---|
-| MCP lifecycle and capability negotiation | Specification 2025-11-25 | https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle |
+| MCP initialize/initialized lifecycle | Specification 2025-11-25 and earlier | https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle |
+| MCP stateless lifecycle | Specification 2026-07-28 | https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/docs/specification/2026-07-28/basic/lifecycle.mdx |
 | MCP server tools, discovery, invocation, and result errors | Specification 2026-07-28 documentation | https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/docs/specification/2026-07-28/server/tools.mdx |
 | Official Python SDK | MCP Python client/server implementation | https://github.com/modelcontextprotocol/python-sdk |
 
