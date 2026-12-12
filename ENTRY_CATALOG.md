@@ -589,9 +589,11 @@ A registered callback is stored by a host under an event or name and invoked whe
 Use registration only when the host genuinely needs to discover or invoke callbacks later. For sequential code, call the function directly.
 
 ~~~python
-handlers: dict[str, list[callable]] = {}
+from collections.abc import Callable
 
-def register(event_name: str, handler) -> None:
+handlers: dict[str, list[Callable[[object], None]]] = {}
+
+def register(event_name: str, handler: Callable[[object], None]) -> None:
     handlers.setdefault(event_name, []).append(handler)
 
 def dispatch(event_name: str, payload: object) -> None:
