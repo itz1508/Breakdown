@@ -24,11 +24,22 @@ from .summarizer import (
     draft_schema,
     source_draft_schema,
 )
+from .summary import (
+    ChatSource,
+    ChatSourceMessage,
+    Source,
+    Summary,
+    TextSource,
+    UrlSource,
+)
 
 __all__ = [
+    "ChatSource",
+    "ChatSourceMessage",
     "SessionEvent",
     "SessionSummarizer",
     "SessionSummary",
+    "Source",
     "SourceAttribution",
     "SourceRef",
     "SourceSegment",
@@ -40,10 +51,13 @@ __all__ = [
     "SourceSummaryMetadata",
     "StructuredGenerationRequest",
     "SummarizationError",
+    "Summary",
     "SummaryDraft",
     "SummaryInput",
     "SummaryMetadata",
     "SummaryResult",
+    "TextSource",
+    "UrlSource",
     "draft_schema",
     "source_draft_schema",
 ]

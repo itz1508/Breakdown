@@ -20,10 +20,17 @@ def test_public_imports_and_packaging():
                 relative = relative.parent
             importlib.import_module(relative.as_posix().replace("/", "."))
     metadata = importlib.metadata.metadata("breakdown")
-    from agents.capabilities.summarization import SessionSummarizer, SourceSummaryInput
+    from agents.capabilities.summarization import (
+        SessionSummarizer,
+        Source,
+        SourceSummaryInput,
+        Summary,
+    )
     from agents.tools import SQLReadFile
 
     assert SessionSummarizer.__name__ == "SessionSummarizer"
+    assert Summary.__name__ == "Summary"
+    assert Source.text("ok").kind == "text"
     assert SourceSummaryInput.__name__ == "SourceSummaryInput"
     assert SQLReadFile(":memory:").to_dict()["function"]["name"] == "sql_read_file"
     assert importlib.import_module("agents._support").invoke
