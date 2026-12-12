@@ -584,7 +584,7 @@ The component receiving the callback is the caller. The callback implementation 
 
 ### Registered callback and event handler
 
-A registered callback is stored by a host under an event or name and invoked when that host dispatches a matching event. An event handler consumes an event payload and performs one bounded reaction.
+A registered callback is stored by a host under an event or name and invoked when that host dispatches a matching event. An event trigger is the named event or lifecycle condition that causes the host to perform that dispatch. The host owns event production, trigger matching, ordering, and callback invocation. An event handler consumes the resulting event payload and performs one bounded reaction.
 
 Use registration only when the host genuinely needs to discover or invoke callbacks later. For sequential code, call the function directly.
 
