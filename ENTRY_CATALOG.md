@@ -564,7 +564,7 @@ Some SDKs or platforms expose predefined tools, server-side tools, or toolsets. 
 
 MCP is a protocol for interoperability, not a synonym for any Python function tool.
 
-An MCP client communicates with an MCP server, discovers available tools, and invokes them through the protocol. The lifecycle is version-dependent. Protocol versions through 2025-11-25 use the initialize/initialized handshake and negotiated session lifecycle. The 2026-07-28 specification introduces a stateless request/response lifecycle without that handshake; requests carry protocol metadata in the _meta envelope, while discovery and tool listing/calls use the methods defined by that specification. Do not assume that a client/server implementation supporting one revision automatically implements the other. An MCP server exposes operations, schemas, and results to compatible clients. The server owns its implementation and tool execution; the client mediates access from the consuming application/model.
+An MCP client communicates with an MCP server, discovers available tools, and invokes them through the protocol. The lifecycle is version-dependent. Protocol versions through 2025-11-25 use the initialize/initialized handshake and negotiated session lifecycle. The 2026-07-28 specification introduces a stateless request/response lifecycle without that handshake; each request carries protocol metadata in the _meta envelope, and the optional server/discover RPC provides up-front discovery of supported versions and capabilities. Tool discovery and invocation use tools/list and tools/call. Do not assume that a client/server implementation supporting one revision automatically implements the other. An MCP server exposes operations, schemas, and results to compatible clients. The server owns its implementation and tool execution; the client mediates access from the consuming application/model.
 
 Use MCP when a capability must be discovered and invoked across an independently managed process or service boundary by MCP-compatible clients. Avoid MCP for private in-process functions or a single direct SDK operation; those are simpler as ordinary Python calls.
 
@@ -651,7 +651,7 @@ The request's system instruction may be supplied in a separate top-level field, 
 
 ### Mid-conversation system messages: Claude-specific behavior
 
-Anthropic's Messages API documents a way to append a message with role: "system" partway through a conversation. On supported models and platforms, it adds privileged system-level context for subsequent turns without rewriting the original top-level system prompt. This can preserve an earlier cached prefix.
+Anthropic's Messages API documents a way to append a message with role: "system" partway through a conversation. On supported models and platforms, it has the same authority as the top-level system field, and later mid-conversation system messages take precedence over earlier system instructions for subsequent turns without rewriting the original top-level system prompt. This can preserve an earlier cached prefix.
 
 The feature has placement and availability constraints: the new system message cannot be the first message; it must follow an allowed preceding user turn or assistant turn ending in a server-tool result; it must not split a tool-use request from its matching result; and turn-scoped clearing is a separate beta feature. Exact support is model/platform/version scoped and must be rechecked against the current API documentation.
 
@@ -1074,8 +1074,8 @@ References below are official language, platform, protocol, or project documenta
 | Topic | Version/scope | Reference |
 |---|---|---|
 | MCP initialize/initialized lifecycle | Specification 2025-11-25 and earlier | https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle |
-| MCP stateless lifecycle | Specification 2026-07-28 | https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/docs/specification/2026-07-28/basic/lifecycle.mdx |
-| MCP server tools, discovery, invocation, and result errors | Specification 2026-07-28 documentation | https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/docs/specification/2026-07-28/server/tools.mdx |
+| MCP stateless lifecycle and version compatibility | Specification 2026-07-28 | https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning |
+| MCP server tools, listing, invocation, and results | Specification 2026-07-28 | https://modelcontextprotocol.io/specification/2026-07-28/server/tools |
 | Official Python SDK | MCP Python client/server implementation | https://github.com/modelcontextprotocol/python-sdk |
 
 ### Reference maintenance
