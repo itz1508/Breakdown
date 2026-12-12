@@ -255,7 +255,14 @@ class SourceSummaryDraftItem(Contract):
 
 class SourceSummaryDraft(Contract):
     summary_text: str = Field(min_length=1)
+    summary_source_segment_ids: tuple[str, ...] = Field(min_length=1)
     items: tuple[SourceSummaryDraftItem, ...] = ()
+
+    @model_validator(mode="after")
+    def validate_summary_sources(self) -> SourceSummaryDraft:
+        if len(set(self.summary_source_segment_ids)) != len(self.summary_source_segment_ids):
+            raise ValueError("summary_source_segment_ids must be unique")
+        return self
 
 
 class SourceAttribution(Contract):
@@ -296,6 +303,7 @@ class SourceSummaryMetadata(Contract):
 class SourceSummary(Contract):
     objective: str = Field(min_length=1)
     summary_text: str = Field(min_length=1)
+    summary_sources: tuple[SourceAttribution, ...] = Field(min_length=1)
     items: tuple[SourceSummaryItem, ...] = ()
     exact_identifiers: dict[str, str] = Field(default_factory=dict)
     metadata: SourceSummaryMetadata
@@ -307,6 +315,15 @@ class SourceSummary(Contract):
     def validate_sources(self) -> SourceSummary:
         allowed = set(self.metadata.source_segment_ids)
         seen_ids: set[str] = set()
+        summary_segment_ids = [source.segment_id for source in self.summary_sources]
+        if len(set(summary_segment_ids)) != len(summary_segment_ids):
+            raise ValueError(
+                "source summary narrative must not repeat the same segment attribution",
+            )
+        if any(source.segment_id not in allowed for source in self.summary_sources):
+            raise ValueError(
+                "source summary narrative contains a source reference outside its input",
+            )
         for item in self.items:
             if item.item_id in seen_ids:
                 raise ValueError("source summary item ids must be unique")

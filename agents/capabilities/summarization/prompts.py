@@ -85,6 +85,8 @@ Never include private chain-of-thought.
 
 ## Source fidelity
 Every extracted item must cite source_segment_ids from the supplied input.
+The summary_text itself must cite summary_source_segment_ids from the supplied
+input.
 Preserve source attribution, speaker or source role, chronology, corrections,
 constraints, preferences, decisions, factual claims, proposals, open
 questions, and conflicts when they materially affect continuation.
@@ -92,14 +94,18 @@ questions, and conflicts when they materially affect continuation.
 ## Output contract
 Return one SourceSummaryDraft-shaped JSON object with:
 - summary_text
+- summary_source_segment_ids
 - items
+
+summary_source_segment_ids must contain the exact supplied segment IDs that
+support summary_text.
 
 Each item must contain:
 - category
 - text
 - source_segment_ids
 
-Every narrative item must retain exact source citations from its own input.
+Every narrative element must retain exact source citations from its own input.
 Do not return source metadata, identifiers, positions, or speaker attribution
 fields; the deterministic application will derive those from the validated
 input. Keep summary_text concise and continuation-safe.

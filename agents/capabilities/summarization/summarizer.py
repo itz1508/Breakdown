@@ -19,6 +19,7 @@ from .contracts import (
     SessionEvent,
     SessionSummary,
     SourceAttribution,
+    SourceSegment,
     SourceSummary,
     SourceSummaryDraft,
     SourceSummaryInput,
@@ -91,6 +92,47 @@ def _canonical(value: Any) -> str:
 
 def _digest(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _event_summary_input_hash_payload(request: SummaryInput) -> dict[str, Any]:
+    """Return the validated payload hashed into event-summary ``input_sha256``.
+
+    The digest is computed as ``_digest(_canonical(payload))``. The
+    ``previous_summary`` field is excluded so the hash tracks only the
+    authoritative input range, identifiers, and summarization limits.
+    """
+
+    return request.model_dump(exclude={"previous_summary": True})
+
+
+def _source_summary_input_hash_payload(request: SourceSummaryInput) -> dict[str, Any]:
+    """Return the validated payload hashed into source-summary ``input_sha256``.
+
+    The digest is computed as ``_digest(_canonical(payload))`` over the full
+    validated request, including ``objective``, ``source_kind``,
+    ``source_container_ref``, ``required_identifiers``, and ``segments`` in
+    their original application-supplied order.
+    """
+
+    return request.model_dump()
+
+
+def _output_hash_payload(
+    payload: dict[str, Any],
+    metadata: SummaryMetadata | SourceSummaryMetadata,
+) -> dict[str, Any]:
+    """Return the full output payload hashed into ``output_sha256``.
+
+    The digest is computed as ``_digest(_canonical(preimage))`` where
+    ``preimage`` contains the complete application-enriched output plus all
+    metadata fields. Application-generated identifiers, timestamps, source
+    attributions, and metadata participate. ``metadata.output_sha256`` is set
+    to an empty string before hashing so the digest is reproducible.
+    """
+
+    metadata_at_hash_time = metadata.model_dump()
+    metadata_at_hash_time["output_sha256"] = ""
+    return {**payload, "metadata": metadata_at_hash_time}
 
 
 class SessionSummarizer:
@@ -311,9 +353,7 @@ class SessionSummarizer:
                 summary_id=f"summary_{uuid.uuid4().hex}",
                 run_id=request.run_id,
                 model=self.model,
-                input_sha256=_digest(_canonical(request.model_dump(
-                    exclude={"previous_summary": True},
-                ))),
+                input_sha256=_digest(_canonical(_event_summary_input_hash_payload(request))),
                 output_sha256="",
                 first_sequence=events_to_summarize[0].sequence,
                 last_sequence=events_to_summarize[-1].sequence,
@@ -325,9 +365,7 @@ class SessionSummarizer:
                     if request.previous_summary else None
                 ),
             )
-            metadata.output_sha256 = _digest(_canonical({
-                **payload, "metadata": metadata.model_dump(),
-            }))
+            metadata.output_sha256 = _digest(_canonical(_output_hash_payload(payload, metadata)))
             payload["metadata"] = metadata
             summary = SessionSummary.model_validate(payload)
             return SummaryResult(summary=summary, kept_events=kept)
@@ -360,24 +398,27 @@ class SessionSummarizer:
                 f"source summary generation failed: {type(exc).__name__}",
             ) from exc
 
-        items = self._enrich_source_items(request, draft)
+        allowed = {segment.segment_id: segment for segment in request.segments}
+        summary_sources = self._enrich_summary_sources(allowed, draft.summary_source_segment_ids)
+        items = self._enrich_source_items(request, draft, allowed)
         payload = {
             "objective": request.objective,
             "summary_text": draft.summary_text,
+            "summary_sources": summary_sources,
             "items": items,
             "exact_identifiers": dict(request.required_identifiers),
         }
         metadata = SourceSummaryMetadata(
             summary_id=f"summary_{uuid.uuid4().hex}",
             model=self.model,
-            input_sha256=_digest(_canonical(request.model_dump())),
+            input_sha256=_digest(_canonical(_source_summary_input_hash_payload(request))),
             output_sha256="",
             source_kind=request.source_kind,
             source_container_ref=request.source_container_ref,
             source_segment_ids=tuple(segment.segment_id for segment in request.segments),
             created_at=datetime.now(UTC).isoformat(),
         )
-        metadata.output_sha256 = _digest(_canonical({**payload, "metadata": metadata.model_dump()}))
+        metadata.output_sha256 = _digest(_canonical(_output_hash_payload(payload, metadata)))
         payload["metadata"] = metadata
         try:
             return SourceSummary.model_validate(payload)
@@ -417,23 +458,64 @@ class SessionSummarizer:
             )
         return serialized_segments
 
+    @staticmethod
+    def _ordered_segments(
+        allowed: dict[str, SourceSegment],
+        segment_ids: tuple[str, ...],
+        *,
+        context: str,
+    ) -> tuple[SourceSegment, ...]:
+        missing = [segment_id for segment_id in segment_ids if segment_id not in allowed]
+        if missing:
+            raise SummarizationError(
+                f"{context} cited a segment outside the supplied input: "
+                + ", ".join(missing),
+            )
+        return tuple(sorted(
+            (allowed[segment_id] for segment_id in segment_ids),
+            key=lambda segment: segment.position,
+        ))
+
+    @staticmethod
+    def _source_attributions(segments: tuple[SourceSegment, ...]) -> tuple[SourceAttribution, ...]:
+        return tuple(
+            SourceAttribution(
+                segment_id=segment.segment_id,
+                source_ref=segment.source_ref,
+                speaker_role=segment.speaker_role,
+                source_position=segment.position,
+                timestamp=segment.timestamp,
+                tool_call_id=segment.tool_call_id,
+                tool_result_for=segment.tool_result_for,
+            )
+            for segment in segments
+        )
+
+    def _enrich_summary_sources(
+        self,
+        allowed: dict[str, SourceSegment],
+        segment_ids: tuple[str, ...],
+    ) -> tuple[SourceAttribution, ...]:
+        segments = self._ordered_segments(
+            allowed,
+            segment_ids,
+            context="source summary narrative",
+        )
+        return self._source_attributions(segments)
+
     def _enrich_source_items(
         self,
         request: SourceSummaryInput,
         draft: SourceSummaryDraft,
+        allowed: dict[str, SourceSegment],
     ) -> tuple[SourceSummaryItem, ...]:
-        allowed = {segment.segment_id: segment for segment in request.segments}
         items: list[SourceSummaryItem] = []
         for index, item in enumerate(draft.items, start=1):
-            missing = [
-                segment_id for segment_id in item.source_segment_ids if segment_id not in allowed
-            ]
-            if missing:
-                raise SummarizationError(
-                    "source summary cited a segment outside the supplied input: "
-                    + ", ".join(missing),
-                )
-            segments = [allowed[segment_id] for segment_id in item.source_segment_ids]
+            segments = self._ordered_segments(
+                allowed,
+                item.source_segment_ids,
+                context="source summary item",
+            )
             if (
                 request.source_kind == "selected_conversation"
                 and item.category == "decision"
@@ -442,18 +524,7 @@ class SessionSummarizer:
                 raise SummarizationError(
                     "source summary promoted non-user content to a user decision",
                 )
-            sources = tuple(
-                SourceAttribution(
-                    segment_id=segment.segment_id,
-                    source_ref=segment.source_ref,
-                    speaker_role=segment.speaker_role,
-                    source_position=segment.position,
-                    timestamp=segment.timestamp,
-                    tool_call_id=segment.tool_call_id,
-                    tool_result_for=segment.tool_result_for,
-                )
-                for segment in segments
-            )
+            sources = self._source_attributions(segments)
             items.append(
                 SourceSummaryItem(
                     item_id=f"item_{index}",
