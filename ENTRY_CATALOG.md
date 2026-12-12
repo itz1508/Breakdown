@@ -828,7 +828,7 @@ Check whether the SDK already handles transient retries, backoff, timeouts, pagi
 
 Add application retries only when the application owns a distinct semantic requirement such as an idempotency boundary, a domain-level retry decision, or an overall deadline. Keep one clear owner for attempt counting and retry budget.
 
-An SDK-managed tool runner or agent runner should be preferred for standard loops if it meets the required authorization, approval, observability, and cancellation needs. A low-level API client is appropriate when Breakdown must own the orchestration or the SDK runner does not expose a required control point.
+An SDK-managed tool runner or agent runner should be preferred for standard loops if it meets the required authorization, approval, observability, and cancellation needs. A low-level SDK API client—the direct request surface of the installed SDK—is appropriate when Breakdown must own the orchestration or the SDK runner does not expose a required control point.
 
 ## 10. State, storage, and persistence
 
