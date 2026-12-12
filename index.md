@@ -1,5 +1,7 @@
 # Breakdown Summarization Guide
 
+See `ENTRY_CATALOG.md` for the repository’s entry taxonomy, selection rules, and implementation/reference distinctions.
+
 ## Runtime Focus
 
 1. Accept supplied plain text or a selected conversation as explicit source segments.
