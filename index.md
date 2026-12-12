@@ -1,6 +1,6 @@
 # Breakdown Summarization Guide
 
-See `ENTRY_CATALOG.md` for the repository’s entry taxonomy, selection rules, and implementation/reference distinctions.
+See `ENTRY_CATALOG.md` for the practical engineering reference used to select, implement, compose, and expose the smallest suitable programming and application entries. It is a forward-looking construction guide, not a required architecture or a repository implementation inventory.
 
 ## Runtime Focus
 
